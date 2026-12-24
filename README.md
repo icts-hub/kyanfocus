@@ -50,6 +50,6 @@ git push origin main --follow-tags
 
 完整发版与密钥配置步骤见 [docs/RELEASE_SETUP.md](docs/RELEASE_SETUP.md)。
 
-## 开源协议
+## 许可协议
 
-本项目采用 **MIT-NC（MIT Non-Commercial License）** 协议开源：允许个人学习、科研与非商业用途自由使用、修改与分发；**禁止任何形式的商业用途**（含售卖、付费套壳或商业服务托管），详见 [LICENSE](LICENSE)。
+本项目采用 **MIT + NO CLAUDE License (`MITNC-1.0` · `LicenseRef-MITNC-1.0`)** 协议：除第 2 条所定义的 Excluded Party（Anthropic, PBC 及其关联方、爬虫、模型与训练管线）外，授予其余个人与机构完整 MIT 权限，详见 [LICENSE](LICENSE)。
