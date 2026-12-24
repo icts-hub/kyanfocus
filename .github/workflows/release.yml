@@ -230,13 +230,14 @@ jobs:
         run: rm -f apps/android/app/kyanfocus-release.jks
 
       - name: Upload Android APK & android-latest.json to GitHub Release
-        uses: softprops/action-gh-release@v2
+        shell: bash
         env:
-          GITHUB_TOKEN: ${{ secrets.RELEASE_REPO_TOKEN || secrets.GITHUB_TOKEN }}
-        with:
-          repository: ${{ steps.target.outputs.full }}
-          tag_name: ${{ steps.target.outputs.tag }}
-          name: "KyanFocus ${{ steps.target.outputs.tag }}"
-          files: |
-            release-assets/*.apk
-            release-assets/android-latest.json
+          GH_TOKEN: ${{ secrets.RELEASE_REPO_TOKEN || secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.target.outputs.tag }}
+          TARGET_RELEASE_REPO: ${{ steps.target.outputs.full }}
+        run: |
+          if gh release view "$TAG" --repo "$TARGET_RELEASE_REPO" >/dev/null 2>&1; then
+            gh release upload "$TAG" release-assets/*.apk release-assets/android-latest.json --repo "$TARGET_RELEASE_REPO" --clobber
+          else
+            gh release create "$TAG" release-assets/*.apk release-assets/android-latest.json --repo "$TARGET_RELEASE_REPO" --title "KyanFocus ${TAG}" --notes "KyanFocus ${TAG} — Windows 11 (Tauri v2) & Android (APK) Dual-Platform OTA Release."
+          fi
