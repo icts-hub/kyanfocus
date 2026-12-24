@@ -2,6 +2,7 @@ import { motion } from 'framer-motion';
 import { Sun, Calendar, Layers, TrendingUp, Settings } from 'lucide-react';
 import { useKyanStore, type NavTab } from '../store/useKyanStore';
 import { controlWindow } from '../lib/tauriBridge';
+import { APP_CURRENT_VERSION } from '../lib/otaUpdater';
 import { IOS_SPRING, TAP_FEEDBACK } from '../lib/motion';
 
 interface SidebarProps {
@@ -21,7 +22,7 @@ export function Sidebar({
   dueMistakeCount,
   upcomingMilestones
 }: SidebarProps) {
-  const { activeTab, setActiveTab, openSheet, syncStatus } = useKyanStore();
+  const { activeTab, setActiveTab, openSheet, syncStatus, otaInfo } = useKyanStore();
 
   const navItems: Array<{
     id: NavTab;
@@ -174,9 +175,17 @@ export function Sidebar({
             <span>
               {phaseName} · Day {dayIndex}
             </span>
-            <span title={syncStatus === 'synced' ? 'Supabase 已同步' : '本地离线存储'}>
-              {syncStatus === 'synced' ? '云端同步' : '本地离线'}
-            </span>
+            <button
+              type="button"
+              onClick={() => openSheet('update')}
+              title={otaInfo?.available ? `发现新版本 v${otaInfo.latestVersion}` : '检查 GitHub Releases OTA 更新'}
+              className="kf-tabular flex items-center gap-1 hover:text-[var(--kf-accent-blue)]"
+            >
+              {otaInfo?.available && (
+                <span className="h-1.5 w-1.5 rounded-full" style={{ background: 'var(--kf-accent-blue)' }} />
+              )}
+              <span>{syncStatus === 'synced' ? '云端' : `v${APP_CURRENT_VERSION}`}</span>
+            </button>
           </div>
         </div>
       </div>

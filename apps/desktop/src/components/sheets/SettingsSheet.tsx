@@ -1,14 +1,21 @@
 import { useState } from 'react';
 import { motion } from 'framer-motion';
+import { Shield, Scissors, Download, RotateCcw } from 'lucide-react';
 import { useKyanStore, type ThemeMode } from '../../store/useKyanStore';
 import { testSupabaseConnection } from '../../lib/supabase';
+import { restoreHostsGuardNative } from '../../lib/tauriBridge';
+import { WEB_AI_TARGETS } from '../../lib/aiPrompts';
+import { APP_CURRENT_VERSION } from '../../lib/otaUpdater';
 import { BottomSheet } from './BottomSheet';
 import { IOS_SPRING, TAP_FEEDBACK } from '../../lib/motion';
+
+type SettingsTab = 'general' | 'supervision' | 'ai_ota';
 
 export function SettingsSheet() {
   const {
     activeSheet,
     closeSheet,
+    openSheet,
     themeMode,
     setThemeMode,
     supabaseConfig,
@@ -17,27 +24,48 @@ export function SettingsSheet() {
     updateWebAiUrl,
     otaMirrorPrefix,
     updateOtaMirrorPrefix,
+    guardConfig,
+    updateGuardConfig,
+    violations,
+    simulateGuardEscalation,
+    openSnipCapture,
     showToast
   } = useKyanStore();
 
+  const [tab, setTab] = useState<SettingsTab>('general');
   const [url, setUrl] = useState(supabaseConfig.url);
   const [anonKey, setAnonKey] = useState(supabaseConfig.anonKey);
   const [userId, setUserId] = useState(supabaseConfig.userId ?? '');
   const [aiUrl, setAiUrl] = useState(webAiUrl);
   const [mirror, setMirror] = useState(otaMirrorPrefix);
+  const [domainsText, setDomainsText] = useState(guardConfig.blockedDomains.join(', '));
+  const [whitelistText, setWhitelistText] = useState(guardConfig.whitelistProcesses.join(', '));
+  const [keywordsText, setKeywordsText] = useState(guardConfig.distractionKeywords.join(', '));
   const [testing, setTesting] = useState(false);
+
+  const parseCsv = (raw: string) =>
+    raw
+      .split(/[,，\n]/)
+      .map((s) => s.trim())
+      .filter(Boolean);
 
   const handleSave = async () => {
     updateSupabaseConfig({ url, anonKey, userId });
     updateWebAiUrl(aiUrl);
     updateOtaMirrorPrefix(mirror);
-    if (url.trim() && anonKey.trim()) {
+    updateGuardConfig({
+      blockedDomains: parseCsv(domainsText),
+      whitelistProcesses: parseCsv(whitelistText),
+      distractionKeywords: parseCsv(keywordsText)
+    });
+
+    if (tab === 'general' && url.trim() && anonKey.trim()) {
       setTesting(true);
       const res = await testSupabaseConnection({ url, anonKey, userId });
       setTesting(false);
       showToast(res.message);
     } else {
-      showToast('本地外观与桥接配置已保存（纯离线模式）');
+      showToast('全部偏好、高权限监督规则与桥接配置已保存');
     }
     closeSheet();
   };
@@ -45,93 +73,283 @@ export function SettingsSheet() {
   return (
     <BottomSheet
       open={activeSheet === 'settings'}
-      title="偏好与零成本同步"
-      subtitle="纯本地离线优先 · 可选接入 Supabase 免费层实现双端秒锁"
+      title="偏好、监督与 OTA"
+      subtitle="纯本地离线优先 · 严格 ¥0 持续成本"
       onClose={closeSheet}
     >
-      <div className="flex flex-col gap-3.5">
-        {/* Theme Mode */}
-        <div className="flex flex-col gap-1.5">
-          <span className="text-[12px]" style={{ color: 'var(--kf-text-secondary)' }}>
-            外观主题（随晨/午/夜自动微调环境色温）
-          </span>
-          <div
-            className="grid grid-cols-3 rounded-[10px] p-0.5"
-            style={{ background: 'var(--kf-fill-control)' }}
-          >
-            {(
-              [
-                ['light', '浅色'],
-                ['dark', '深色 OLED'],
-                ['system', '跟随系统']
-              ] as Array<[ThemeMode, string]>
-            ).map(([m, label]) => (
-              <button
-                key={m}
-                type="button"
-                onClick={() => setThemeMode(m)}
-                className="rounded-[8px] py-1.5 text-[12px]"
-                style={{
-                  background: themeMode === m ? 'var(--kf-bg-card)' : 'transparent',
-                  color: themeMode === m ? 'var(--kf-text-primary)' : 'var(--kf-text-secondary)',
-                  fontWeight: themeMode === m ? 500 : 400
-                }}
+      <div className="flex flex-col gap-4">
+        {/* Segmented Control */}
+        <div
+          className="grid grid-cols-3 rounded-full p-[3px]"
+          style={{ background: 'var(--kf-fill-control)' }}
+        >
+          {(
+            [
+              ['general', '外观与同步'],
+              ['supervision', '高权限监督'],
+              ['ai_ota', 'AI 桥接与 OTA']
+            ] as Array<[SettingsTab, string]>
+          ).map(([k, lbl]) => (
+            <button
+              key={k}
+              type="button"
+              onClick={() => setTab(k)}
+              className="rounded-full py-1.5 text-[12px] transition-colors"
+              style={
+                tab === k
+                  ? {
+                      background: 'var(--kf-bg-elevated)',
+                      color: 'var(--kf-text-primary)',
+                      fontWeight: 500,
+                      boxShadow: 'var(--kf-shadow-segmented)'
+                    }
+                  : { color: 'var(--kf-text-secondary)' }
+              }
+            >
+              {lbl}
+            </button>
+          ))}
+        </div>
+
+        {tab === 'general' && (
+          <>
+            <div className="flex flex-col gap-1.5">
+              <span className="text-[12px]" style={{ color: 'var(--kf-text-secondary)' }}>
+                外观主题（随晨/午/夜自动微调环境色温）
+              </span>
+              <div
+                className="grid grid-cols-3 rounded-[10px] p-0.5"
+                style={{ background: 'var(--kf-fill-control)' }}
               >
-                {label}
-              </button>
-            ))}
-          </div>
-        </div>
+                {(
+                  [
+                    ['light', '浅色'],
+                    ['dark', '深色 OLED'],
+                    ['system', '跟随系统']
+                  ] as Array<[ThemeMode, string]>
+                ).map(([m, label]) => (
+                  <button
+                    key={m}
+                    type="button"
+                    onClick={() => setThemeMode(m)}
+                    className="rounded-[8px] py-1.5 text-[12px]"
+                    style={{
+                      background: themeMode === m ? 'var(--kf-bg-card)' : 'transparent',
+                      color: themeMode === m ? 'var(--kf-text-primary)' : 'var(--kf-text-secondary)',
+                      fontWeight: themeMode === m ? 500 : 400
+                    }}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </div>
 
-        {/* Supabase Free Tier */}
-        <div className="kf-surface-card flex flex-col gap-2 p-3.5">
-          <div className="text-[12px] font-medium" style={{ color: 'var(--kf-text-primary)' }}>
-            Supabase 免费层配置（可选）
-          </div>
-          <input
-            value={url}
-            onChange={(e) => setUrl(e.target.value)}
-            placeholder="https://<project-ref>.supabase.co"
-            className="rounded-[9px] px-3 py-2 text-[12px] outline-none"
-            style={{ background: 'var(--kf-fill-control)', color: 'var(--kf-text-primary)' }}
-          />
-          <input
-            type="password"
-            value={anonKey}
-            onChange={(e) => setAnonKey(e.target.value)}
-            placeholder="Supabase Anon Public Key"
-            className="rounded-[9px] px-3 py-2 text-[12px] outline-none"
-            style={{ background: 'var(--kf-fill-control)', color: 'var(--kf-text-primary)' }}
-          />
-          <input
-            value={userId}
-            onChange={(e) => setUserId(e.target.value)}
-            placeholder="User UUID（单用户 RLS 绑定，可选）"
-            className="rounded-[9px] px-3 py-2 text-[12px] outline-none"
-            style={{ background: 'var(--kf-fill-control)', color: 'var(--kf-text-primary)' }}
-          />
-        </div>
+            <div className="kf-surface-card flex flex-col gap-2 p-3.5">
+              <div className="text-[12px] font-medium" style={{ color: 'var(--kf-text-primary)' }}>
+                Supabase 免费层配置（可选，支持电脑触发手机秒锁）
+              </div>
+              <input
+                value={url}
+                onChange={(e) => setUrl(e.target.value)}
+                placeholder="https://<project-ref>.supabase.co"
+                className="rounded-[9px] px-3 py-2 text-[12px] outline-none"
+                style={{ background: 'var(--kf-fill-control)', color: 'var(--kf-text-primary)' }}
+              />
+              <input
+                type="password"
+                value={anonKey}
+                onChange={(e) => setAnonKey(e.target.value)}
+                placeholder="Supabase Anon Public Key"
+                className="rounded-[9px] px-3 py-2 text-[12px] outline-none"
+                style={{ background: 'var(--kf-fill-control)', color: 'var(--kf-text-primary)' }}
+              />
+              <input
+                value={userId}
+                onChange={(e) => setUserId(e.target.value)}
+                placeholder="User UUID（单用户 RLS 绑定，可选）"
+                className="rounded-[9px] px-3 py-2 text-[12px] outline-none"
+                style={{ background: 'var(--kf-fill-control)', color: 'var(--kf-text-primary)' }}
+              />
+            </div>
+          </>
+        )}
 
-        {/* Web AI & OTA Mirror */}
-        <div className="kf-surface-card flex flex-col gap-2 p-3.5">
-          <div className="text-[12px] font-medium" style={{ color: 'var(--kf-text-primary)' }}>
-            网页旗舰 AI 目标网址 & OTA 镜像前缀（可选）
+        {tab === 'supervision' && (
+          <div className="flex flex-col gap-3">
+            {/* Guard Toggles */}
+            <div className="kf-surface-card flex flex-col gap-2.5 p-3.5">
+              <div className="flex items-center justify-between text-[12px]">
+                <span className="font-medium" style={{ color: 'var(--kf-text-primary)' }}>
+                  Win32 前台窗口监控（15s 琥珀预警 → 30s 毛玻璃硬锁）
+                </span>
+                <input
+                  type="checkbox"
+                  checked={guardConfig.enabled}
+                  onChange={(e) => updateGuardConfig({ enabled: e.target.checked })}
+                  className="h-4 w-4 accent-[#007AFF]"
+                />
+              </div>
+              <div className="kf-hairline w-full" />
+              <div className="flex items-center justify-between text-[12px]">
+                <span style={{ color: 'var(--kf-text-secondary)' }}>
+                  专注期写入系统 hosts 屏蔽摸鱼域名（结束/崩溃/OTA 自动还原）
+                </span>
+                <input
+                  type="checkbox"
+                  checked={guardConfig.enableHostsGuard}
+                  onChange={(e) => updateGuardConfig({ enableHostsGuard: e.target.checked })}
+                  className="h-4 w-4 accent-[#007AFF]"
+                />
+              </div>
+            </div>
+
+            {/* Editable Whitelist, Keywords & Hosts Domains */}
+            <div className="kf-surface-card flex flex-col gap-2 p-3.5 text-[12px]">
+              <label style={{ color: 'var(--kf-text-secondary)' }}>hosts 屏蔽摸鱼域名（逗号分隔）</label>
+              <input
+                value={domainsText}
+                onChange={(e) => setDomainsText(e.target.value)}
+                className="rounded-[9px] px-3 py-1.5 text-[12px] outline-none"
+                style={{ background: 'var(--kf-fill-control)', color: 'var(--kf-text-primary)' }}
+              />
+              <label style={{ color: 'var(--kf-text-secondary)' }}>摸鱼窗口标题关键词（浏览器内也拦截）</label>
+              <input
+                value={keywordsText}
+                onChange={(e) => setKeywordsText(e.target.value)}
+                className="rounded-[9px] px-3 py-1.5 text-[12px] outline-none"
+                style={{ background: 'var(--kf-fill-control)', color: 'var(--kf-text-primary)' }}
+              />
+              <label style={{ color: 'var(--kf-text-secondary)' }}>学习白名单进程名</label>
+              <input
+                value={whitelistText}
+                onChange={(e) => setWhitelistText(e.target.value)}
+                className="rounded-[9px] px-3 py-1.5 text-[12px] outline-none"
+                style={{ background: 'var(--kf-fill-control)', color: 'var(--kf-text-primary)' }}
+              />
+            </div>
+
+            {/* Live Verification & Safe Hosts Restore Row */}
+            <div className="flex flex-wrap items-center gap-2">
+              <motion.button
+                type="button"
+                whileTap={TAP_FEEDBACK}
+                onClick={() => {
+                  closeSheet();
+                  void simulateGuardEscalation('warning_15s');
+                }}
+                className="rounded-full px-3 py-1.5 text-[12px]"
+                style={{ background: 'var(--kf-fill-control)', color: 'var(--kf-text-primary)' }}
+              >
+                演练 15s 预警
+              </motion.button>
+              <motion.button
+                type="button"
+                whileTap={TAP_FEEDBACK}
+                onClick={() => {
+                  closeSheet();
+                  void simulateGuardEscalation('locked_30s');
+                }}
+                className="flex items-center gap-1 rounded-full px-3 py-1.5 text-[12px] font-medium"
+                style={{ background: 'rgba(0, 122, 255, 0.11)', color: 'var(--kf-accent-blue)' }}
+              >
+                <Shield className="h-3.5 w-3.5" />
+                <span>演练 30s 屏幕使用时间锁</span>
+              </motion.button>
+              <motion.button
+                type="button"
+                whileTap={TAP_FEEDBACK}
+                onClick={async () => {
+                  const res = await restoreHostsGuardNative();
+                  showToast(res.message);
+                }}
+                className="ml-auto flex items-center gap-1 rounded-full px-3 py-1.5 text-[12px]"
+                style={{ background: 'var(--kf-fill-control)', color: 'var(--kf-text-secondary)' }}
+              >
+                <RotateCcw className="h-3 w-3" />
+                <span>还原 hosts</span>
+              </motion.button>
+            </div>
+
+            {violations.length > 0 && (
+              <div className="text-[11px]" style={{ color: 'var(--kf-text-tertiary)' }}>
+                累计违规/强行放弃存档：{violations.length} 条（最新：{violations[0].abandonReason}）
+              </div>
+            )}
           </div>
-          <input
-            value={aiUrl}
-            onChange={(e) => setAiUrl(e.target.value)}
-            placeholder="https://gemini.google.com/app 或 chatgpt.com / chat.deepseek.com"
-            className="rounded-[9px] px-3 py-2 text-[12px] outline-none"
-            style={{ background: 'var(--kf-fill-control)', color: 'var(--kf-text-primary)' }}
-          />
-          <input
-            value={mirror}
-            onChange={(e) => setMirror(e.target.value)}
-            placeholder="更新源镜像前缀（弱网可选，留空直连 GitHub Releases）"
-            className="rounded-[9px] px-3 py-2 text-[12px] outline-none"
-            style={{ background: 'var(--kf-fill-control)', color: 'var(--kf-text-primary)' }}
-          />
-        </div>
+        )}
+
+        {tab === 'ai_ota' && (
+          <div className="flex flex-col gap-3">
+            <div className="kf-surface-card flex flex-col gap-2.5 p-3.5">
+              <div className="flex items-center justify-between">
+                <span className="text-[12px] font-medium" style={{ color: 'var(--kf-text-primary)' }}>
+                  ¥0 成本网页旗舰 AI 桥接地址（Alt + A 全局截屏接力）
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    closeSheet();
+                    void openSnipCapture();
+                  }}
+                  className="flex items-center gap-1 text-[11px] font-medium hover:underline"
+                  style={{ color: 'var(--kf-accent-blue)' }}
+                >
+                  <Scissors className="h-3 w-3" />
+                  <span>立即截屏答疑</span>
+                </button>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {WEB_AI_TARGETS.map((t) => (
+                  <button
+                    key={t.label}
+                    type="button"
+                    onClick={() => setAiUrl(t.url)}
+                    className="rounded-full px-3 py-1 text-[11px]"
+                    style={
+                      aiUrl === t.url
+                        ? { background: 'var(--kf-accent-blue)', color: '#FFFFFF', fontWeight: 500 }
+                        : { background: 'var(--kf-fill-control)', color: 'var(--kf-text-secondary)' }
+                    }
+                  >
+                    {t.label}
+                  </button>
+                ))}
+              </div>
+              <input
+                value={aiUrl}
+                onChange={(e) => setAiUrl(e.target.value)}
+                placeholder="https://gemini.google.com/app 或 chatgpt.com / chat.deepseek.com"
+                className="rounded-[9px] px-3 py-2 text-[12px] outline-none"
+                style={{ background: 'var(--kf-fill-control)', color: 'var(--kf-text-primary)' }}
+              />
+            </div>
+
+            <div className="kf-surface-card flex flex-col gap-2.5 p-3.5">
+              <div className="flex items-center justify-between">
+                <span className="text-[12px] font-medium" style={{ color: 'var(--kf-text-primary)' }}>
+                  GitHub Releases 免费双端 OTA（当前 v{APP_CURRENT_VERSION}）
+                </span>
+                <button
+                  type="button"
+                  onClick={() => openSheet('update')}
+                  className="flex items-center gap-1 rounded-full px-3 py-1 text-[11px] font-medium"
+                  style={{ background: 'rgba(0, 122, 255, 0.11)', color: 'var(--kf-accent-blue)' }}
+                >
+                  <Download className="h-3 w-3" />
+                  <span>打开更新面板</span>
+                </button>
+              </div>
+              <input
+                value={mirror}
+                onChange={(e) => setMirror(e.target.value)}
+                placeholder="弱网更新源镜像前缀（可选，例如 https://ghfast.top/，留空直连）"
+                className="rounded-[9px] px-3 py-2 text-[12px] outline-none"
+                style={{ background: 'var(--kf-fill-control)', color: 'var(--kf-text-primary)' }}
+              />
+            </div>
+          </div>
+        )}
 
         <motion.button
           type="button"

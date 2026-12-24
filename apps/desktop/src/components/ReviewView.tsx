@@ -7,7 +7,7 @@ import { IOS_SPRING, TAP_FEEDBACK } from '../lib/motion';
 
 export function ReviewView() {
   const store = useKyanStore();
-  const { selectedDate, sessions, energyLogs, mistakes, saveEnergyLog, webAiUrl, showToast } = store;
+  const { selectedDate, sessions, energyLogs, mistakes, violations, saveEnergyLog, webAiUrl, showToast } = store;
 
   const existing = energyLogs.find((e) => e.date === selectedDate);
   const [sleepHours, setSleepHours] = useState(existing?.sleepHours ?? 7.5);
@@ -218,6 +218,35 @@ export function ReviewView() {
               · {insights.lateInterruptNote}
             </div>
           </div>
+
+          {violations.length > 0 && (
+            <>
+              <div className="kf-hairline w-full" />
+              <div className="flex flex-col gap-1.5">
+                <div className="flex items-center justify-between text-[12px]">
+                  <span className="font-medium" style={{ color: 'var(--kf-accent-red)' }}>
+                    强行放弃与拦截留痕（不可删除）
+                  </span>
+                  <span className="kf-tabular text-[11px]" style={{ color: 'var(--kf-text-tertiary)' }}>
+                    共 {violations.length} 条
+                  </span>
+                </div>
+                {violations.slice(0, 3).map((v) => (
+                  <div
+                    key={v.id}
+                    className="rounded-[10px] px-3 py-2 text-[12px]"
+                    style={{ background: 'rgba(255, 59, 48, 0.07)', color: 'var(--kf-text-secondary)' }}
+                  >
+                    <div className="flex items-center justify-between text-[11px]" style={{ color: 'var(--kf-accent-red)' }}>
+                      <span>{v.planDate} · {v.offenderProcess || '专注锁'}</span>
+                      <span>冷静期已满</span>
+                    </div>
+                    <div className="mt-0.5 truncate">{v.abandonReason}</div>
+                  </div>
+                ))}
+              </div>
+            </>
+          )}
         </section>
       </div>
     </div>

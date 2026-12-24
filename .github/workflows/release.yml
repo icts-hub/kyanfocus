@@ -66,9 +66,31 @@ jobs:
 
       - name: Install workspace dependencies & compile tokens
         if: steps.check_desktop.outputs.ready == 'true'
+        shell: pwsh
         run: |
-          npm ci
+          npm ci --workspaces --if-present
           npm run tokens:build
+          npm --prefix apps/desktop run build
+
+      - name: Inject OTA Updater Pubkey & Release Endpoint (if configured in vars)
+        if: steps.check_desktop.outputs.ready == 'true'
+        shell: pwsh
+        env:
+          TAURI_UPDATER_PUBKEY: ${{ vars.TAURI_UPDATER_PUBKEY }}
+        run: |
+          node -e '
+            const fs = require("fs");
+            const p = "apps/desktop/src-tauri/tauri.conf.json";
+            const conf = JSON.parse(fs.readFileSync(p, "utf8"));
+            const repo = process.env.TARGET_RELEASE_REPO;
+            conf.plugins = conf.plugins || {};
+            conf.plugins.updater = conf.plugins.updater || {};
+            conf.plugins.updater.endpoints = [`https://github.com/${repo}/releases/latest/download/latest.json`];
+            if (process.env.TAURI_UPDATER_PUBKEY) {
+              conf.plugins.updater.pubkey = process.env.TAURI_UPDATER_PUBKEY.trim();
+            }
+            fs.writeFileSync(p, JSON.stringify(conf, null, 2) + "\n");
+          '
 
       - name: Build & Publish Tauri v2 Installer + latest.json
         if: steps.check_desktop.outputs.ready == 'true'
@@ -79,6 +101,7 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
           projectPath: apps/desktop
+          includeUpdaterJson: true
           tagName: ${{ github.ref_name }}
           releaseName: "KyanFocus ${{ github.ref_name }}"
           releaseBody: "KyanFocus ${{ github.ref_name }} — Windows 11 & Android OTA Release."

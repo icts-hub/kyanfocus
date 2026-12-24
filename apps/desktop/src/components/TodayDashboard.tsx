@@ -1,5 +1,5 @@
 import { motion, AnimatePresence } from 'framer-motion';
-import { Check, Play, Search, Plus, Moon, Sun, ChevronLeft, ChevronRight, CalendarClock } from 'lucide-react';
+import { Check, Play, Search, Plus, Moon, Sun, ChevronLeft, ChevronRight, CalendarClock, Scissors } from 'lucide-react';
 import { addDays, diffDays, type DailyPlan, type ScheduledTask, type ShelvedGapInfo } from '@scheduler';
 import { useKyanStore, getRealTodayIso, type TodaySubTab } from '../store/useKyanStore';
 import { ThreeRings } from './ThreeRings';
@@ -58,6 +58,7 @@ export function TodayDashboard({
     archiveGapAndReflowToday,
     resumeEarlyFromDate,
     getFullSchedule,
+    openSnipCapture,
     activeFocus
   } = useKyanStore();
 
@@ -218,6 +219,21 @@ export function TodayDashboard({
             }}
           >
             <Search className="h-3.5 w-3.5" strokeWidth={1.7} />
+          </motion.button>
+
+          <motion.button
+            type="button"
+            whileTap={TAP_FEEDBACK}
+            transition={IOS_SPRING}
+            onClick={() => void openSnipCapture()}
+            title="框选截屏答疑 · 零成本桥接网页 AI (Alt + A)"
+            className="flex h-8 w-8 items-center justify-center rounded-full"
+            style={{
+              background: 'var(--kf-fill-control)',
+              color: 'var(--kf-text-secondary)'
+            }}
+          >
+            <Scissors className="h-3.5 w-3.5" strokeWidth={1.7} />
           </motion.button>
 
           <motion.button

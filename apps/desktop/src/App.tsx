@@ -1,7 +1,15 @@
 import { useEffect, useMemo } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useKyanStore, computeDashboardMetrics } from './store/useKyanStore';
-import { listenSpotlightEvent, setNativeVibrancy } from './lib/tauriBridge';
+import {
+  isTauriRuntime,
+  listenAltF4BlockedEvent,
+  listenGuardStateEvent,
+  listenPromptRelayEvent,
+  listenSnipTriggerEvent,
+  listenSpotlightEvent,
+  setNativeVibrancy
+} from './lib/tauriBridge';
 import { Sidebar } from './components/Sidebar';
 import { TodayDashboard } from './components/TodayDashboard';
 import { PlannerView } from './components/PlannerView';
@@ -9,12 +17,15 @@ import { MistakesView } from './components/MistakesView';
 import { ReviewView } from './components/ReviewView';
 import { DynamicIsland } from './components/DynamicIsland';
 import { SpotlightModal } from './components/SpotlightModal';
+import { ScreenTimeBlocker } from './components/ScreenTimeBlocker';
+import { SnipOverlay } from './components/SnipOverlay';
 import { MistakeSheet } from './components/sheets/MistakeSheet';
 import { ThoughtDumpSheet } from './components/sheets/ThoughtDumpSheet';
 import { MicroStartSheet } from './components/sheets/MicroStartSheet';
 import { RolloverSheet } from './components/sheets/RolloverSheet';
 import { ShelveReflowSheet } from './components/sheets/ShelveReflowSheet';
 import { SettingsSheet } from './components/sheets/SettingsSheet';
+import { UpdateSheet } from './components/sheets/UpdateSheet';
 import { IOS_SPRING } from './lib/motion';
 
 function getDiurnalBucket(): { key: 'morning' | 'afternoon' | 'night'; label: string } {
@@ -31,9 +42,17 @@ export function App() {
     themeMode,
     activeFocus,
     breakCountdownSeconds,
+    guardSnapshot,
+    aiRelay,
     tickFocusSecond,
+    tickGuardSecond,
+    syncGuardSnapshotFromNative,
     syncToTodayAndAutoHeal,
     setSpotlightOpen,
+    openSnipCapture,
+    switchAiRelayToPrompt,
+    checkOtaUpdate,
+    showToast,
     spotlightOpen,
     toastMessage
   } = store;
@@ -41,14 +60,15 @@ export function App() {
   const diurnal = useMemo(() => getDiurnalBucket(), []);
   const { dayPlan, dayStatus, lag, shelvedGap, mathGuard } = computeDashboardMetrics(store);
 
-  // Automatic real-date anchoring on startup + silent midnight rollover check (every 60s)
+  // Automatic real-date anchoring on startup + silent midnight rollover + silent OTA check
   useEffect(() => {
     syncToTodayAndAutoHeal(false);
+    void checkOtaUpdate(true);
     const midnightWatch = window.setInterval(() => {
       syncToTodayAndAutoHeal(false);
     }, 60_000);
     return () => window.clearInterval(midnightWatch);
-  }, [syncToTodayAndAutoHeal]);
+  }, [syncToTodayAndAutoHeal, checkOtaUpdate]);
 
   // Sync HTML data-theme & diurnal attributes + Windows 11 native Mica/Acrylic vibrancy
   useEffect(() => {
@@ -66,24 +86,57 @@ export function App() {
     return () => window.clearInterval(id);
   }, [activeFocus, breakCountdownSeconds, tickFocusSecond]);
 
-  // Global Alt + Space (and Ctrl + K) Spotlight launcher + Tauri tray listener
+  // 1 Hz guard timer tick in browser preview (native Tauri runtime pushes ticks from Rust monitor thread)
+  useEffect(() => {
+    if (isTauriRuntime()) return;
+    if (guardSnapshot.stage !== 'warning_15s' && guardSnapshot.stage !== 'locked_30s') return;
+    const id = window.setInterval(() => tickGuardSecond(), 1000);
+    return () => window.clearInterval(id);
+  }, [guardSnapshot.stage, tickGuardSecond]);
+
+  // Global keyboard shortcuts (Alt+Space Spotlight, Alt+A Snip AI Bridge, Alt+V Prompt Relay)
+  // + Native Tauri v2 event bridge listeners
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.altKey && e.code === 'Space') || ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k')) {
         e.preventDefault();
         setSpotlightOpen(!spotlightOpen);
+      } else if (e.altKey && e.code === 'KeyA') {
+        e.preventDefault();
+        void openSnipCapture();
+      } else if (e.altKey && e.code === 'KeyV' && aiRelay) {
+        e.preventDefault();
+        void switchAiRelayToPrompt();
       }
     };
     window.addEventListener('keydown', onKeyDown);
-    let unlisten: (() => void) | undefined;
-    void listenSpotlightEvent(() => setSpotlightOpen(true)).then((fn) => {
-      unlisten = fn;
+
+    const unlisteners: Array<() => void> = [];
+    void Promise.all([
+      listenSpotlightEvent(() => setSpotlightOpen(true)),
+      listenSnipTriggerEvent(() => void openSnipCapture()),
+      listenPromptRelayEvent(() => void switchAiRelayToPrompt()),
+      listenGuardStateEvent((snap) => syncGuardSnapshotFromNative(snap)),
+      listenAltF4BlockedEvent(() =>
+        showToast('专注锁已拦截 Alt+F4：请点击「回到学习」或等待 30 秒冷静期填写放弃理由')
+      )
+    ]).then((fns) => {
+      unlisteners.push(...fns);
     });
+
     return () => {
       window.removeEventListener('keydown', onKeyDown);
-      unlisten?.();
+      for (const fn of unlisteners) fn();
     };
-  }, [setSpotlightOpen, spotlightOpen]);
+  }, [
+    setSpotlightOpen,
+    spotlightOpen,
+    openSnipCapture,
+    switchAiRelayToPrompt,
+    aiRelay,
+    syncGuardSnapshotFromNative,
+    showToast
+  ]);
 
   const pendingCoreCount = dayPlan.tasks.filter(
     (t) => t.tier === 'core' && t.status !== 'completed'
@@ -94,7 +147,7 @@ export function App() {
 
   return (
     <div className="relative flex h-full w-full overflow-hidden">
-      {/* Persistent Top-Center Dynamic Island 2.0 */}
+      {/* Persistent Top-Center Dynamic Island 2.0 (Timer, SMTC, 15s Amber Warning, 2-Step AI Relay) */}
       <DynamicIsland />
 
       {/* Left Vibrancy Sidebar (232px) */}
@@ -127,13 +180,18 @@ export function App() {
       {/* Spotlight Local Command Bar (Alt + Space) */}
       <SpotlightModal />
 
-      {/* 5 Apple HIG Bottom Sheets */}
+      {/* Phase 2: Global Alt+A Snip Overlay + Screen Time Frosted Blocker */}
+      <SnipOverlay />
+      <ScreenTimeBlocker />
+
+      {/* Apple HIG Bottom Sheets */}
       <MistakeSheet />
       <ThoughtDumpSheet />
       <MicroStartSheet />
       <RolloverSheet />
       <ShelveReflowSheet />
       <SettingsSheet />
+      <UpdateSheet />
 
       {/* Whisper-quiet Floating Toast */}
       <AnimatePresence>
@@ -143,7 +201,7 @@ export function App() {
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 12, scale: 0.96 }}
             transition={IOS_SPRING}
-            className="pointer-events-none fixed bottom-6 left-1/2 z-50 -translate-x-1/2 rounded-full px-4 py-2 text-[12px] font-medium text-white shadow-lg"
+            className="pointer-events-none fixed bottom-6 left-1/2 z-[95] -translate-x-1/2 rounded-full px-4 py-2 text-[12px] font-medium text-white shadow-lg"
             style={{ background: 'rgba(15, 15, 18, 0.92)' }}
           >
             {toastMessage}

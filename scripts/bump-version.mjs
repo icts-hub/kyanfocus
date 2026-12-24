@@ -96,6 +96,14 @@ updateFile('apps/desktop/src-tauri/Cargo.toml', (content) => {
   );
 });
 
+// 4.5 Desktop OTA displayed version constant
+updateFile('apps/desktop/src/lib/otaUpdater.ts', (content) => {
+  return content.replace(
+    /(export const APP_CURRENT_VERSION = ')([^']+)(')/,
+    `$1${newVersion}$3`
+  );
+});
+
 // 5. Android app/build.gradle.kts (versionCode & versionName)
 updateFile('apps/android/app/build.gradle.kts', (content) => {
   let next = content.replace(

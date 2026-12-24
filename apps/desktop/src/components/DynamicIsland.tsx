@@ -10,7 +10,10 @@ import {
   Volume2,
   CloudRain,
   BookOpen,
-  Upload
+  Upload,
+  Scissors,
+  Sparkles,
+  ShieldAlert
 } from 'lucide-react';
 import { useKyanStore } from '../store/useKyanStore';
 import { getSmtcStatus, sendSmtcAction, type SmtcStatus } from '../lib/tauriBridge';
@@ -41,6 +44,13 @@ export function DynamicIsland() {
     togglePauseFocus,
     finishFocus,
     toggleIslandWarningPreview,
+    guardSnapshot,
+    simulateGuardEscalation,
+    aiRelay,
+    openSnipCapture,
+    switchAiRelayToPrompt,
+    flowbackAiRelayToMistake,
+    dismissAiRelay,
     openSheet,
     showToast
   } = useKyanStore();
@@ -67,7 +77,7 @@ export function DynamicIsland() {
     };
   }, [noisePreset, noiseVolume]);
 
-  // Poll Windows 11 SMTC media status every 3s while expanded or focusing
+  // Poll Windows 11 SMTC media status every 3s
   useEffect(() => {
     let active = true;
     const poll = async () => {
@@ -141,8 +151,14 @@ export function DynamicIsland() {
     setNoisePreset(next);
   };
 
-  // Visibility: show whenever focusing, resting, dragging an image, or hovered
-  const isVisible = Boolean(activeFocus || breakCountdownSeconds > 0 || dragActive);
+  const isGuardWarning = guardSnapshot.stage === 'warning_15s';
+  const isWarning = Boolean((isGuardWarning || activeFocus?.warningPreview15s) && !dragActive);
+  const isAiRelayActive = Boolean(aiRelay && !dragActive && !isWarning);
+
+  // Visibility: show whenever focusing, resting, dragging an image, AI relay active, or guard warning
+  const isVisible = Boolean(
+    activeFocus || breakCountdownSeconds > 0 || dragActive || isAiRelayActive || isGuardWarning
+  );
   if (!isVisible) return null;
 
   const remaining = activeFocus
@@ -151,9 +167,10 @@ export function DynamicIsland() {
   const pct = activeFocus
     ? Math.min(1, activeFocus.elapsedSeconds / Math.max(1, activeFocus.plannedSeconds))
     : 1 - breakCountdownSeconds / 300;
-  const isWarning = Boolean(activeFocus?.warningPreview15s && !dragActive);
-  const isExpanded = (hovered || dragActive) && !isWarning;
+  const isExpanded = (hovered || dragActive) && !isWarning && !isAiRelayActive;
   const mediaPlaying = smtc.isPlaying || noisePreset !== 'off';
+
+  const warningCountdown = isGuardWarning ? guardSnapshot.warningRemaining : 11;
 
   const mediaLabel =
     smtc.available && smtc.title
@@ -171,18 +188,22 @@ export function DynamicIsland() {
         transition={ISLAND_SPRING}
         onMouseEnter={() => setHovered(true)}
         onMouseLeave={() => setHovered(false)}
-        animate={
-          isWarning
-            ? { x: [0, -4, 4, -3, 3, 0] }
-            : { x: 0 }
-        }
+        animate={isWarning ? { x: [0, -4, 4, -3, 3, 0] } : { x: 0 }}
         className={`kf-island pointer-events-auto overflow-hidden text-white ${
           isWarning ? 'kf-island-warning' : dragActive ? 'kf-island-drag' : ''
         }`}
         style={{
           borderRadius: isExpanded ? 30 : 9999,
-          width: dragActive ? 450 : isExpanded ? 512 : isWarning ? 360 : 'auto',
-          minWidth: isExpanded ? 450 : 210
+          width: dragActive
+            ? 450
+            : isAiRelayActive
+            ? 560
+            : isExpanded
+            ? 536
+            : isWarning
+            ? 410
+            : 'auto',
+          minWidth: isExpanded ? 460 : 210
         }}
       >
         <AnimatePresence initial={false}>
@@ -203,36 +224,105 @@ export function DynamicIsland() {
                 }}
               >
                 <Upload className="h-5 w-5 text-[#64B5FF]" strokeWidth={1.7} />
-                <div className="text-[14px] font-medium text-white">
-                  松手收容题目截图
-                </div>
+                <div className="text-[14px] font-medium text-white">松手收容题目截图</div>
                 <div className="text-[11px] text-[#8E8E93]">
                   自动继承「{SUBJECT_NAMES[activeFocus?.subject ?? 'math1']}」并归档至艾宾浩斯错题队列
                 </div>
               </div>
             </motion.div>
           ) : isWarning ? (
-            /* State 3: 15s Subtle Amber Micro-Shake Warning */
+            /* State 3: 15s Subtle Amber Micro-Shake Warning (Real Guard or Preview) */
             <motion.div
               key="warn"
               initial={{ opacity: 0.6 }}
               animate={{ opacity: 1 }}
               transition={{ duration: 0.12 }}
-              onClick={toggleIslandWarningPreview}
-              className="flex cursor-pointer items-center justify-between gap-3 px-4 py-2.5"
+              className="flex items-center justify-between gap-3 px-4 py-2.5"
             >
-              <div className="flex items-center gap-2.5">
-                <span className="h-2 w-2 rounded-full bg-[#FF9F0A]" />
-                <span className="text-[13px] text-[#F5F5F7]">
-                  15 秒后开启专注锁，回来继续吧
+              <div className="flex min-w-0 items-center gap-2.5">
+                <span className="h-2 w-2 shrink-0 rounded-full bg-[#FF9F0A]" />
+                <span className="truncate text-[13px] text-[#F5F5F7]">
+                  {warningCountdown} 秒后开启专注锁，回来继续吧
                 </span>
               </div>
-              <span className="kf-tabular text-[13px] font-semibold text-[#FF9F0A]">
-                00:11
-              </span>
+              <div className="flex shrink-0 items-center gap-2">
+                <span className="kf-tabular text-[13px] font-semibold text-[#FF9F0A]">
+                  00:{String(warningCountdown).padStart(2, '0')}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (isGuardWarning) void simulateGuardEscalation('monitoring');
+                    else toggleIslandWarningPreview();
+                  }}
+                  className="rounded-full bg-white/12 px-2.5 py-0.5 text-[11px] text-white hover:bg-white/20"
+                >
+                  已切回
+                </button>
+              </div>
+            </motion.div>
+          ) : isAiRelayActive && aiRelay ? (
+            /* State 5: Zero-Cost Web Flagship AI 2-Step Clipboard Relay + 1-Click Mistake Flowback */
+            <motion.div
+              key="ai-relay"
+              initial={{ opacity: 0.6 }}
+              animate={{ opacity: 1 }}
+              transition={{ duration: 0.12 }}
+              className="flex items-center justify-between gap-2.5 px-4 py-2"
+            >
+              <div className="flex min-w-0 items-center gap-2">
+                <Sparkles className="h-3.5 w-3.5 shrink-0 text-[#64B5FF]" />
+                <span className="truncate text-[12px] text-[#F5F5F7]">
+                  {aiRelay.step === 'image_copied'
+                    ? `已复制题目图 → Ctrl+V 贴图后，点此切「${aiRelay.scenarioLabel}」提示词`
+                    : `已切为「${aiRelay.scenarioLabel}」提示词 → Ctrl+V 发送，听懂后收为错题`}
+                </span>
+              </div>
+
+              <div className="flex shrink-0 items-center gap-1.5">
+                {aiRelay.step === 'image_copied' ? (
+                  <motion.button
+                    type="button"
+                    whileTap={TAP_FEEDBACK}
+                    onClick={() => void switchAiRelayToPrompt()}
+                    className="rounded-full bg-[#0A84FF] px-3 py-1 text-[11px] font-medium text-white"
+                  >
+                    切提示词 (Alt+V)
+                  </motion.button>
+                ) : (
+                  <motion.button
+                    type="button"
+                    whileTap={TAP_FEEDBACK}
+                    onClick={flowbackAiRelayToMistake}
+                    className="rounded-full bg-[#0A84FF] px-3 py-1 text-[11px] font-medium text-white"
+                  >
+                    收为错题
+                  </motion.button>
+                )}
+
+                {aiRelay.step === 'image_copied' && (
+                  <motion.button
+                    type="button"
+                    whileTap={TAP_FEEDBACK}
+                    onClick={flowbackAiRelayToMistake}
+                    className="rounded-full bg-white/12 px-2.5 py-1 text-[11px] text-[#E5E5EA] hover:bg-white/20"
+                  >
+                    收为错题
+                  </motion.button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={dismissAiRelay}
+                  title="关闭接力提示"
+                  className="flex h-6 w-6 items-center justify-center rounded-full bg-white/8 text-[#AEAEB2] hover:text-white"
+                >
+                  <X className="h-3 w-3" />
+                </button>
+              </div>
             </motion.div>
           ) : isExpanded ? (
-            /* State 2: Expanded Hover Pill (Timer + SMTC Waveform + White Noise + Actions) */
+            /* State 2: Expanded Hover Pill (Timer + SMTC Waveform + White Noise + Phase 2 Controls) */
             <motion.div
               key="expanded"
               initial={{ opacity: 0.6 }}
@@ -252,7 +342,9 @@ export function DynamicIsland() {
                     {activeFocus
                       ? activeFocus.paused
                         ? '已暂停 · 随时可继续'
-                        : '专注锁定中 · 支持拖拽题目图片直接收容'
+                        : guardSnapshot.hostsActive
+                        ? 'Win32 监督 + hosts 屏蔽运行中 · 拖拽图片可收容错题'
+                        : 'Win32 前台窗口监督运行中 · 拖拽图片可收容错题'
                       : '杂念暂存箱已就绪，可顺手清理待办'}
                   </div>
                 </div>
@@ -288,7 +380,7 @@ export function DynamicIsland() {
                     <motion.button
                       type="button"
                       whileTap={TAP_FEEDBACK}
-                      onClick={() => finishFocus(true, '主动中断测试')}
+                      onClick={() => finishFocus(true, '主动中断专注')}
                       title="中断专注（将触发低阻力检测与红标留痕）"
                       className="flex h-8 w-8 items-center justify-center rounded-full bg-white/8 text-[#8E8E93] hover:text-[#FF453A]"
                     >
@@ -300,7 +392,6 @@ export function DynamicIsland() {
 
               {/* SMTC Audio Waveform & Offline White Noise Row */}
               <div className="flex items-center gap-3 rounded-[14px] bg-white/[0.06] px-3.5 py-2.5">
-                {/* 5-bar unified silver/blue animated waveform */}
                 <div className="flex h-4 items-center gap-[2.5px]">
                   {[0.45, 0.9, 0.65, 1.0, 0.5].map((h, i) => (
                     <motion.span
@@ -389,14 +480,23 @@ export function DynamicIsland() {
               </div>
 
               {/* Bottom Quick Action Chips */}
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <motion.button
                   type="button"
                   whileTap={TAP_FEEDBACK}
                   onClick={() => openSheet('thought')}
-                  className="rounded-full bg-white/[0.08] px-3.5 py-1.5 text-[12px] text-[#E5E5EA] hover:bg-white/[0.14]"
+                  className="rounded-full bg-white/[0.08] px-3 py-1.5 text-[12px] text-[#E5E5EA] hover:bg-white/[0.14]"
                 >
                   杂念速记
+                </motion.button>
+                <motion.button
+                  type="button"
+                  whileTap={TAP_FEEDBACK}
+                  onClick={() => void openSnipCapture()}
+                  className="flex items-center gap-1 rounded-full bg-white/[0.08] px-3 py-1.5 text-[12px] text-[#E5E5EA] hover:bg-white/[0.14]"
+                >
+                  <Scissors className="h-3 w-3" />
+                  <span>截屏答疑 (Alt+A)</span>
                 </motion.button>
                 <motion.button
                   type="button"
@@ -406,7 +506,7 @@ export function DynamicIsland() {
                       prefill: { subject: activeFocus?.subject ?? 'math1' }
                     })
                   }
-                  className="rounded-full bg-white/[0.08] px-3.5 py-1.5 text-[12px] text-[#E5E5EA] hover:bg-white/[0.14]"
+                  className="rounded-full bg-white/[0.08] px-3 py-1.5 text-[12px] text-[#E5E5EA] hover:bg-white/[0.14]"
                 >
                   收为错题
                 </motion.button>
@@ -414,10 +514,11 @@ export function DynamicIsland() {
                   <motion.button
                     type="button"
                     whileTap={TAP_FEEDBACK}
-                    onClick={toggleIslandWarningPreview}
-                    className="ml-auto rounded-full bg-[#0A84FF]/20 px-3.5 py-1.5 text-[12px] font-medium text-[#64B5FF] hover:bg-[#0A84FF]/30"
+                    onClick={() => void simulateGuardEscalation('warning_15s')}
+                    className="ml-auto flex items-center gap-1 rounded-full bg-[#0A84FF]/20 px-3 py-1.5 text-[12px] font-medium text-[#64B5FF] hover:bg-[#0A84FF]/30"
                   >
-                    预览 15s 预警态
+                    <ShieldAlert className="h-3 w-3" />
+                    <span>15s 预警演练</span>
                   </motion.button>
                 )}
               </div>

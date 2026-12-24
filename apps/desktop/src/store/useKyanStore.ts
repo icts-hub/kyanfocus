@@ -27,8 +27,24 @@ import {
 import {
   pushFocusSessionOptimistic,
   pushMistakeCardOptimistic,
+  pushViolationLogOptimistic,
   type SupabaseConfig
 } from '../lib/supabase';
+import {
+  captureScreenForSnip,
+  copyImageToClipboardBridge,
+  copyTextToClipboardBridge,
+  openWebAiUrlBridge,
+  resumeFromLockNative,
+  startFocusGuard,
+  stopFocusGuard,
+  triggerGuardSimulationNative,
+  unlockWithAbandonReasonNative,
+  type GuardConfigPayload,
+  type GuardSnapshot
+} from '../lib/tauriBridge';
+import type { AiPresetScenario } from '../lib/aiPrompts';
+import { checkForOtaUpdate, type OtaUpdateInfo } from '../lib/otaUpdater';
 import type { NoisePreset } from '../lib/whiteNoise';
 
 export type NavTab = 'today' | 'planner' | 'mistakes' | 'review';
@@ -87,6 +103,30 @@ export interface EnergyLogEntry {
   note: string;
 }
 
+export interface ViolationRecord {
+  id: string;
+  sessionId: string | null;
+  planDate: string;
+  device: 'desktop_win' | 'android';
+  violationType: 'non_whitelist_app' | 'blocked_domain' | 'forced_abandon' | 'streak_break';
+  offenderProcess?: string | null;
+  offenderTitle?: string | null;
+  warningDurationSec: number;
+  cooldownCompleted: boolean;
+  abandonReason?: string | null;
+  createdAt: string;
+}
+
+export interface AiRelayState {
+  imageDataUrl: string;
+  scenarioId: AiPresetScenario['id'];
+  subject: SubjectCode;
+  scenarioLabel: string;
+  promptText: string;
+  step: 'image_copied' | 'prompt_copied';
+  startedAt: string;
+}
+
 export interface ActiveFocusState {
   sessionId: string;
   taskId: string | null;
@@ -132,10 +172,20 @@ interface KyanStoreState {
 
   // Modals & Sheets
   spotlightOpen: boolean;
-  activeSheet: null | 'mistake' | 'thought' | 'microStart' | 'rollover' | 'shelve' | 'settings';
+  activeSheet: null | 'mistake' | 'thought' | 'microStart' | 'rollover' | 'shelve' | 'settings' | 'update';
   draftMistakeImage: string | null;
   draftMistakePrefill: Partial<MistakeItem> | null;
   toastMessage: string | null;
+
+  // Phase 2: High-Privilege Supervision, Zero-Cost Web AI Relay & Windows OTA
+  guardConfig: GuardConfigPayload;
+  guardSnapshot: GuardSnapshot;
+  violations: ViolationRecord[];
+  snipOverlayOpen: boolean;
+  snipSourceImage: string | null;
+  aiRelay: AiRelayState | null;
+  otaInfo: OtaUpdateInfo | null;
+  otaChecking: boolean;
 
   // Integrations (Zero-cost)
   supabaseConfig: SupabaseConfig;
@@ -185,6 +235,22 @@ interface KyanStoreState {
   updateSupabaseConfig: (cfg: SupabaseConfig) => void;
   updateWebAiUrl: (url: string) => void;
   updateOtaMirrorPrefix: (prefix: string) => void;
+
+  // Phase 2 Actions: Supervision, AI Relay & OTA
+  updateGuardConfig: (partial: Partial<GuardConfigPayload>) => void;
+  syncGuardSnapshotFromNative: (snap: GuardSnapshot) => void;
+  tickGuardSecond: () => void;
+  simulateGuardEscalation: (stage: 'warning_15s' | 'locked_30s' | 'monitoring') => Promise<void>;
+  resumeFromScreenTimeLock: () => Promise<void>;
+  confirmForcedAbandonFromLock: (reason: string) => Promise<{ ok: boolean; error?: string }>;
+  openSnipCapture: () => Promise<void>;
+  closeSnipOverlay: () => void;
+  setSnipSourceImage: (dataUrl: string) => void;
+  startAiClipboardRelay: (params: { croppedDataUrl: string; scenario: AiPresetScenario }) => Promise<void>;
+  switchAiRelayToPrompt: () => Promise<void>;
+  flowbackAiRelayToMistake: () => void;
+  dismissAiRelay: () => void;
+  checkOtaUpdate: (silent?: boolean) => Promise<void>;
 }
 
 export function getRealTodayIso(): string {
@@ -201,6 +267,54 @@ function uid(prefix: string): string {
   }
   return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 }
+
+const DEFAULT_GUARD_CONFIG: GuardConfigPayload = {
+  enabled: true,
+  strictMode: true,
+  whitelistProcesses: [
+    'kyanfocus-desktop.exe',
+    'code.exe',
+    'msedge.exe',
+    'chrome.exe',
+    'wps.exe',
+    'winword.exe',
+    'acrobat.exe',
+    'sumatrapdf.exe',
+    'obsidian.exe',
+    'onenote.exe',
+    'matlab.exe',
+    'acad.exe',
+    'sldworks.exe'
+  ],
+  distractionKeywords: [
+    'bilibili',
+    '哔哩哔哩',
+    '抖音',
+    '微博',
+    '知乎',
+    '小红书',
+    'youtube',
+    'steam',
+    '斗鱼',
+    '虎牙',
+    '英雄联盟',
+    '原神'
+  ],
+  blockedDomains: ['bilibili.com', 'douyin.com', 'weibo.com', 'zhihu.com', 'xiaohongshu.com'],
+  enableHostsGuard: false
+};
+
+const IDLE_GUARD_SNAPSHOT: GuardSnapshot = {
+  active: false,
+  stage: 'idle',
+  offFocusSeconds: 0,
+  warningRemaining: 0,
+  cooldownRemaining: 0,
+  offenderProcess: '',
+  offenderTitle: '',
+  hostsActive: false,
+  hostsMessage: ''
+};
 
 // Initial realistic seed data for Day 1 (matches Figma Page 2 1:1 out of the box!)
 const INITIAL_MISTAKES: MistakeItem[] = [
@@ -359,6 +473,15 @@ export const useKyanStore = create<KyanStoreState>()(
       draftMistakeImage: null,
       draftMistakePrefill: null,
       toastMessage: null,
+
+      guardConfig: DEFAULT_GUARD_CONFIG,
+      guardSnapshot: IDLE_GUARD_SNAPSHOT,
+      violations: [],
+      snipOverlayOpen: false,
+      snipSourceImage: null,
+      aiRelay: null,
+      otaInfo: null,
+      otaChecking: false,
 
       supabaseConfig: { url: '', anonKey: '', userId: '' },
       syncStatus: 'local_only',
@@ -688,8 +811,25 @@ export const useKyanStore = create<KyanStoreState>()(
           },
           breakCountdownSeconds: 0,
           spotlightOpen: false,
-          activeSheet: null
+          activeSheet: null,
+          guardSnapshot: get().guardConfig.enabled
+            ? {
+                ...IDLE_GUARD_SNAPSHOT,
+                active: true,
+                stage: 'monitoring',
+                hostsActive: get().guardConfig.enableHostsGuard,
+                hostsMessage: get().guardConfig.enableHostsGuard
+                  ? 'hosts 屏蔽保护已激活'
+                  : 'Win32 前台窗口监控运行中'
+              }
+            : IDLE_GUARD_SNAPSHOT
         });
+
+        if (get().guardConfig.enabled) {
+          void startFocusGuard(get().guardConfig).then((snap) => {
+            if (snap) set({ guardSnapshot: snap });
+          });
+        }
 
         void pushFocusSessionOptimistic(get().supabaseConfig, {
           id: sessionId,
@@ -792,12 +932,15 @@ export const useKyanStore = create<KyanStoreState>()(
           actualMinutesByDate: { ...s.actualMinutesByDate, [s.selectedDate]: dayActual },
           thoughts: nextThoughts,
           breakCountdownSeconds: interrupted ? 0 : 300,
+          guardSnapshot: IDLE_GUARD_SNAPSHOT,
           activeSheet: trigger.shouldPrompt
             ? 'microStart'
             : !interrupted && hasPendingThoughts
             ? 'thought'
             : null
         });
+
+        void stopFocusGuard();
 
         void pushFocusSessionOptimistic(s.supabaseConfig, {
           id: record.id,
@@ -912,10 +1055,247 @@ export const useKyanStore = create<KyanStoreState>()(
         }),
 
       updateWebAiUrl: (webAiUrl) => set({ webAiUrl }),
-      updateOtaMirrorPrefix: (otaMirrorPrefix) => set({ otaMirrorPrefix })
+      updateOtaMirrorPrefix: (otaMirrorPrefix) => set({ otaMirrorPrefix }),
+
+      updateGuardConfig: (partial) =>
+        set({ guardConfig: { ...get().guardConfig, ...partial } }),
+
+      syncGuardSnapshotFromNative: (snap) => set({ guardSnapshot: snap }),
+
+      tickGuardSecond: () => {
+        const snap = get().guardSnapshot;
+        if (snap.stage === 'warning_15s') {
+          if (snap.warningRemaining > 1) {
+            set({
+              guardSnapshot: {
+                ...snap,
+                offFocusSeconds: snap.offFocusSeconds + 1,
+                warningRemaining: snap.warningRemaining - 1
+              }
+            });
+          } else {
+            // Escalate seamlessly at 30s -> Full-screen Screen Time Blocker with 30s cooldown
+            set({
+              guardSnapshot: {
+                ...snap,
+                stage: 'locked_30s',
+                offFocusSeconds: 30,
+                warningRemaining: 0,
+                cooldownRemaining: 30
+              }
+            });
+          }
+        } else if (snap.stage === 'locked_30s' && snap.cooldownRemaining > 0) {
+          set({
+            guardSnapshot: {
+              ...snap,
+              cooldownRemaining: snap.cooldownRemaining - 1
+            }
+          });
+        }
+      },
+
+      simulateGuardEscalation: async (stage) => {
+        const offenderProcess = 'msedge.exe';
+        const offenderTitle = '哔哩哔哩 (゜-゜)つロ 干杯~ - bilibili';
+        const native = await triggerGuardSimulationNative(stage, offenderProcess, offenderTitle);
+        if (native) {
+          set({ guardSnapshot: native });
+          return;
+        }
+        // Interactive browser-preview simulation matching exact Rust 15s / 30s escalation
+        set({
+          guardSnapshot: {
+            active: true,
+            stage,
+            offFocusSeconds: stage === 'locked_30s' ? 30 : stage === 'warning_15s' ? 15 : 0,
+            warningRemaining: stage === 'warning_15s' ? 15 : 0,
+            cooldownRemaining: stage === 'locked_30s' ? 30 : 0,
+            offenderProcess: stage === 'monitoring' ? '' : offenderProcess,
+            offenderTitle: stage === 'monitoring' ? '' : offenderTitle,
+            hostsActive: get().guardConfig.enableHostsGuard,
+            hostsMessage: '浏览器预览模拟监督引擎'
+          }
+        });
+      },
+
+      resumeFromScreenTimeLock: async () => {
+        const native = await resumeFromLockNative();
+        set({
+          guardSnapshot: native ?? {
+            ...get().guardSnapshot,
+            stage: get().activeFocus ? 'monitoring' : 'idle',
+            offFocusSeconds: 0,
+            warningRemaining: 0,
+            cooldownRemaining: 0,
+            offenderProcess: '',
+            offenderTitle: ''
+          }
+        });
+        get().showToast('已解除拦截遮罩，欢迎回到学习节奏');
+      },
+
+      confirmForcedAbandonFromLock: async (reason) => {
+        const cleanReason = reason.trim();
+        const snap = get().guardSnapshot;
+        if (snap.cooldownRemaining > 0) {
+          return { ok: false, error: `请等待冷静期倒计时结束（还剩 ${snap.cooldownRemaining} 秒）` };
+        }
+        if (cleanReason.length < 15) {
+          return { ok: false, error: `放弃理由至少需要 15 个字（当前 ${cleanReason.length} 字）` };
+        }
+
+        const nativeRes = await unlockWithAbandonReasonNative(cleanReason);
+        if (!nativeRes.ok) {
+          return { ok: false, error: nativeRes.error };
+        }
+
+        const s = get();
+        const violation: ViolationRecord = {
+          id: uid('vl'),
+          sessionId: s.activeFocus?.sessionId ?? null,
+          planDate: s.selectedDate,
+          device: 'desktop_win',
+          violationType: 'forced_abandon',
+          offenderProcess: snap.offenderProcess || null,
+          offenderTitle: snap.offenderTitle || null,
+          warningDurationSec: Math.max(30, snap.offFocusSeconds),
+          cooldownCompleted: true,
+          abandonReason: cleanReason,
+          createdAt: new Date().toISOString()
+        };
+
+        set({
+          violations: [violation, ...s.violations],
+          guardSnapshot: IDLE_GUARD_SNAPSHOT
+        });
+
+        void pushViolationLogOptimistic(s.supabaseConfig, violation);
+
+        if (s.activeFocus) {
+          s.finishFocus(true, cleanReason);
+        } else {
+          // Even outside an active session, record an irreversible red-marked entry on today's timeline
+          const redRec: FocusSessionRecord = {
+            id: uid('fs-ab'),
+            taskId: null,
+            taskTitle: '强制放弃留痕',
+            planDate: s.selectedDate,
+            subject: 'math1',
+            mode: 'standard',
+            plannedMinutes: 30,
+            actualSeconds: 60,
+            status: 'abandoned',
+            startedAt: new Date().toISOString(),
+            endedAt: new Date().toISOString(),
+            interrupted: true,
+            hasRedMark: true,
+            abandonReason: cleanReason
+          };
+          set({ sessions: [redRec, ...get().sessions] });
+          s.showToast('已存档放弃理由并留下不可删除红标');
+        }
+        return { ok: true };
+      },
+
+      openSnipCapture: async () => {
+        const cap = await captureScreenForSnip();
+        set({ snipSourceImage: cap.dataUrl, snipOverlayOpen: true });
+      },
+
+      closeSnipOverlay: () => set({ snipOverlayOpen: false }),
+      setSnipSourceImage: (dataUrl) => set({ snipSourceImage: dataUrl }),
+
+      startAiClipboardRelay: async ({ croppedDataUrl, scenario }) => {
+        const copied = await copyImageToClipboardBridge(croppedDataUrl);
+        await openWebAiUrlBridge(get().webAiUrl || 'https://gemini.google.com/app');
+
+        set({
+          snipOverlayOpen: false,
+          aiRelay: {
+            imageDataUrl: croppedDataUrl,
+            scenarioId: scenario.id,
+            subject: scenario.subject,
+            scenarioLabel: scenario.shortLabel,
+            promptText: scenario.prompt,
+            step: 'image_copied',
+            startedAt: new Date().toISOString()
+          }
+        });
+
+        get().showToast(
+          copied
+            ? `已复制题目截图并唤起网页 AI · Ctrl+V 贴图后按 Alt+V 切为「${scenario.shortLabel}」提示词`
+            : '已唤起网页 AI · 请点击灵动岛一键切换预设提示词'
+        );
+      },
+
+      switchAiRelayToPrompt: async () => {
+        const relay = get().aiRelay;
+        if (!relay) return;
+        await copyTextToClipboardBridge(relay.promptText);
+        set({ aiRelay: { ...relay, step: 'prompt_copied' } });
+        get().showToast('已将预设提示词写入剪贴板 · 回到网页 AI 按 Ctrl+V 直接发送');
+      },
+
+      flowbackAiRelayToMistake: () => {
+        const relay = get().aiRelay;
+        if (!relay) return;
+        set({
+          aiRelay: null,
+          activeSheet: 'mistake',
+          draftMistakeImage: relay.imageDataUrl,
+          draftMistakePrefill: {
+            subject: relay.subject,
+            bookRef: `${relay.scenarioLabel} · AI 复盘题`
+          }
+        });
+      },
+
+      dismissAiRelay: () => set({ aiRelay: null }),
+
+      checkOtaUpdate: async (silent = false) => {
+        set({ otaChecking: true });
+        const info = await checkForOtaUpdate(get().otaMirrorPrefix);
+        set({ otaInfo: info, otaChecking: false });
+        if (!silent) {
+          get().showToast(
+            info.available
+              ? `发现新版 KyanFocus v${info.latestVersion}，可在更新面板一键安全升级`
+              : info.error
+              ? `检测失败：${info.error}`
+              : `当前 v${info.currentVersion} 已是最新`
+          );
+        }
+      }
     }),
     {
-      name: 'kyanfocus-desktop-v1'
+      name: 'kyanfocus-desktop-v1',
+      partialize: (state) => ({
+        activeTab: state.activeTab,
+        todaySubTab: state.todaySubTab,
+        themeMode: state.themeMode,
+        selectedDate: state.selectedDate,
+        lastAutoHealedDate: state.lastAutoHealedDate,
+        overloadDates: state.overloadDates,
+        shelvedRanges: state.shelvedRanges,
+        completedTaskIds: state.completedTaskIds,
+        skippedTaskIds: state.skippedTaskIds,
+        vocabCheckedDates: state.vocabCheckedDates,
+        scheduleOverrides: state.scheduleOverrides,
+        actualMinutesByDate: state.actualMinutesByDate,
+        noisePreset: state.noisePreset,
+        noiseVolume: state.noiseVolume,
+        sessions: state.sessions,
+        mistakes: state.mistakes,
+        thoughts: state.thoughts,
+        energyLogs: state.energyLogs,
+        violations: state.violations,
+        guardConfig: state.guardConfig,
+        supabaseConfig: state.supabaseConfig,
+        webAiUrl: state.webAiUrl,
+        otaMirrorPrefix: state.otaMirrorPrefix
+      })
     }
   )
 );

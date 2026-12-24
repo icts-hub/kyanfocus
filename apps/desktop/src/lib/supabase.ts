@@ -102,6 +102,42 @@ export async function pushMistakeCardOptimistic(
   return { synced: true };
 }
 
+export async function pushViolationLogOptimistic(
+  config: SupabaseConfig | null,
+  violation: {
+    id: string;
+    sessionId?: string | null;
+    planDate: string;
+    device: 'desktop_win' | 'android';
+    violationType: 'non_whitelist_app' | 'blocked_domain' | 'forced_abandon' | 'streak_break';
+    offenderProcess?: string | null;
+    offenderTitle?: string | null;
+    warningDurationSec: number;
+    cooldownCompleted: boolean;
+    abandonReason?: string | null;
+  }
+): Promise<{ synced: boolean; error?: string }> {
+  const client = getSupabaseClient(config);
+  if (!client || !config?.userId) return { synced: false };
+
+  const { error } = await client.from('violation_logs').insert({
+    id: violation.id,
+    user_id: config.userId,
+    session_id: violation.sessionId ?? null,
+    plan_date: violation.planDate,
+    device: violation.device,
+    violation_type: violation.violationType,
+    offender_process: violation.offenderProcess ?? null,
+    offender_title: violation.offenderTitle ?? null,
+    warning_duration_sec: violation.warningDurationSec,
+    cooldown_completed: violation.cooldownCompleted,
+    abandon_reason: violation.abandonReason ?? null
+  });
+
+  if (error) return { synced: false, error: error.message };
+  return { synced: true };
+}
+
 export async function testSupabaseConnection(config: SupabaseConfig): Promise<{ ok: boolean; message: string }> {
   const client = getSupabaseClient(config);
   if (!client) return { ok: false, message: '请填写完整的 Supabase Project URL 与 Anon Key' };
