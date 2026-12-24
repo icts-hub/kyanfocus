@@ -62,7 +62,7 @@ class KaoyanCalendarTest {
 
     @Test
     fun otaMirrorPrefixNormalizesSlashesCleanly() {
-        val raw = "https://github.com/kyanfocus/kyanfocus/releases/latest/download/android-latest.json"
+        val raw = "https://github.com/icts-hub/kyanfocus/releases/latest/download/android-latest.json"
         assertEquals(raw, AndroidOtaUpdater.applyMirrorPrefix(raw, ""))
         assertEquals(
             "https://ghfast.top/$raw",

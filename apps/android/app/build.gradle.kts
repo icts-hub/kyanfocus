@@ -20,7 +20,7 @@ android {
             useSupportLibrary = true
         }
 
-        val releaseRepo = System.getenv("TARGET_RELEASE_REPO") ?: "kyanfocus/kyanfocus"
+        val releaseRepo = System.getenv("TARGET_RELEASE_REPO") ?: "icts-hub/kyanfocus"
         buildConfigField(
             "String",
             "ANDROID_OTA_MANIFEST_URL",

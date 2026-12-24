@@ -2,7 +2,7 @@ import { isTauriRuntime, prepareSafeOtaRestart } from './tauriBridge';
 
 export const APP_CURRENT_VERSION = '0.1.0';
 export const DEFAULT_LATEST_JSON_URL =
-  'https://github.com/kyanfocus/kyanfocus/releases/latest/download/latest.json';
+  'https://github.com/icts-hub/kyanfocus/releases/latest/download/latest.json';
 
 export interface OtaUpdateInfo {
   available: boolean;
