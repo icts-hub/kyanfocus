@@ -21,6 +21,28 @@ enum class MasteryLevel(val code: String, val label: String) {
     MASTERED("mastered", "掌握")
 }
 
+data class ActivePlanProfile(
+    val planId: String = "xidian-841-2028",
+    val planName: String = "西电机电 2028 · 841 机械原理",
+    val targetUniversity: String = "西安电子科技大学",
+    val targetSchool: String = "机电工程学院",
+    val startDate: String = "2026-12-24",
+    val examDate: String = "2027-12-20",
+    val math1Name: String = "数学一",
+    val mech841Name: String = "841 机械原理",
+    val english1Name: String = "英语一",
+    val politicsName: String = "思想政治理论",
+    val syllabusJson: String = "",
+    val updatedAt: String = ""
+) {
+    fun subjectName(code: SubjectCode): String = when (code) {
+        SubjectCode.MATH1 -> math1Name
+        SubjectCode.MECH841 -> mech841Name
+        SubjectCode.ENGLISH1 -> english1Name
+        SubjectCode.POLITICS -> politicsName
+    }
+}
+
 data class MobileTask(
     val id: String,
     val subject: SubjectCode,
@@ -77,7 +99,7 @@ data class FocusLockState(
     val isLocked: Boolean = false,
     val origin: String = "mobile", // "desktop_win" | "mobile"
     val subject: SubjectCode = SubjectCode.MATH1,
-    val taskTitle: String = "西电机电 2028 考研专注中",
+    val taskTitle: String = "KyanFocus 考研专注中",
     val remainingSeconds: Int = 0,
     val sessionId: String? = null,
     val blockedSwitchCount: Int = 0
@@ -88,20 +110,52 @@ object KaoyanCalendar {
     val EXAM_DATE: LocalDate = LocalDate.of(2027, 12, 20)
     val EBBINGHAUS_INTERVALS = intArrayOf(1, 3, 7, 15, 30)
 
-    fun daysUntilExam(today: LocalDate = LocalDate.now()): Long =
-        ChronoUnit.DAYS.between(today, EXAM_DATE).coerceAtLeast(0)
+    fun parseDateOr(iso: String?, fallback: LocalDate): LocalDate =
+        runCatching { if (iso.isNullOrBlank()) fallback else LocalDate.parse(iso.trim()) }
+            .getOrDefault(fallback)
 
-    fun studyDayIndex(today: LocalDate = LocalDate.now()): Int {
-        val diff = ChronoUnit.DAYS.between(START_DATE, today).toInt()
-        return if (diff < 0) 0 else (diff + 1).coerceAtMost(361)
+    fun daysUntilExam(today: LocalDate = LocalDate.now(), examDateIso: String? = null): Long {
+        val target = parseDateOr(examDateIso, EXAM_DATE)
+        return ChronoUnit.DAYS.between(today, target).coerceAtLeast(0)
     }
 
-    fun currentPhaseName(today: LocalDate = LocalDate.now()): String = when {
-        today.isBefore(START_DATE) -> "考前预热"
-        today.isBefore(LocalDate.of(2027, 7, 1)) -> "基础期"
-        today.isBefore(LocalDate.of(2027, 10, 1)) -> "强化期"
-        today.isBefore(LocalDate.of(2027, 12, 1)) -> "真题期"
-        else -> "冲刺期"
+    fun studyDayIndex(
+        today: LocalDate = LocalDate.now(),
+        startDateIso: String? = null,
+        examDateIso: String? = null
+    ): Int {
+        val start = parseDateOr(startDateIso, START_DATE)
+        val exam = parseDateOr(examDateIso, EXAM_DATE)
+        val total = ChronoUnit.DAYS.between(start, exam).toInt().coerceAtLeast(1)
+        val diff = ChronoUnit.DAYS.between(start, today).toInt()
+        return if (diff < 0) 0 else (diff + 1).coerceAtMost(total)
+    }
+
+    fun currentPhaseName(
+        today: LocalDate = LocalDate.now(),
+        startDateIso: String? = null,
+        examDateIso: String? = null
+    ): String {
+        val start = parseDateOr(startDateIso, START_DATE)
+        val exam = parseDateOr(examDateIso, EXAM_DATE)
+        if (today.isBefore(start)) return "考前预热"
+        if (start == START_DATE && exam == EXAM_DATE) {
+            return when {
+                today.isBefore(LocalDate.of(2027, 7, 1)) -> "基础期"
+                today.isBefore(LocalDate.of(2027, 10, 1)) -> "强化期"
+                today.isBefore(LocalDate.of(2027, 12, 1)) -> "真题期"
+                else -> "冲刺期"
+            }
+        }
+        val total = ChronoUnit.DAYS.between(start, exam).coerceAtLeast(1)
+        val elapsed = ChronoUnit.DAYS.between(start, today).coerceIn(0, total)
+        val ratio = elapsed.toDouble() / total.toDouble()
+        return when {
+            ratio < 0.52 -> "基础期"
+            ratio < 0.78 -> "强化期"
+            ratio < 0.94 -> "真题期"
+            else -> "冲刺期"
+        }
     }
 
     fun nextMistakeSchedule(card: MistakeCard, mastery: MasteryLevel, today: LocalDate = LocalDate.now()): MistakeCard {
@@ -123,23 +177,23 @@ object KaoyanCalendar {
         AiScenarioPreset(
             id = "math1_socratic",
             subject = SubjectCode.MATH1,
-            label = "数学一 · 苏格拉底渐进提示",
-            shortLabel = "数一 · 苏格拉底",
-            prompt = "我正在备考 2028 考研数学一（张宇30讲/36讲/1000题）。请看我上传的题目照片：严禁直接给最终答案，第一轮只给核心定理与第一步切入思路（不超过4句），并提一个引导问题等我追问。"
+            label = "主科 / 数学 · 苏格拉底渐进提示",
+            shortLabel = "数学 · 苏格拉底",
+            prompt = "我正在备考考研数学。请看我上传的题目照片：严禁直接给最终答案，第一轮只给核心定理与第一步切入思路（不超过4句），并提一个引导问题等我追问。"
         ),
         AiScenarioPreset(
             id = "mech841_stepwise",
             subject = SubjectCode.MECH841,
-            label = "841 机械原理 · 分步拆解",
-            shortLabel = "841 · 分步拆解",
-            prompt = "我正在备考西电机电 841 机械原理（孙桓第8/9版）。请看题目照片：先判定章节模块与易错点（复合铰链/局部自由度/虚约束/转化机构正负号），先只给出第一步作图规范或基础方程框架，暂不直接算完最后数值。"
+            label = "专业课 · 分步拆解引导",
+            shortLabel = "专业课 · 分步拆解",
+            prompt = "我正在备考考研专业课。请看题目照片：先判定题目所属核心模块与常见易错陷阱，先只给出第一步作图规范/伪代码或基础方程框架，暂不直接算完最后数值，等我核对再推下一步。"
         ),
         AiScenarioPreset(
             id = "english1_sentence",
             subject = SubjectCode.ENGLISH1,
-            label = "英语一 · 长难句与逻辑精析",
-            shortLabel = "英一 · 长难句精析",
-            prompt = "我正在精刷考研英语一真题（黄皮书）。请划出句子主干并分层标出所有从句，指出高频熟词僻义与逻辑信号词，若含选项请逐项拆解干扰项设坑逻辑。"
+            label = "外语 / 英语 · 长难句与逻辑精析",
+            shortLabel = "英语 · 长难句精析",
+            prompt = "我正在精刷考研英语真题。请划出句子主干并分层标出所有从句，指出高频熟词僻义与逻辑信号词，若含选项请逐项拆解干扰项设坑逻辑。"
         )
     )
 }

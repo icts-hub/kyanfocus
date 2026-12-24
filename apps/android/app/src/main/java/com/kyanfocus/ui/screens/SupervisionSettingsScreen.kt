@@ -34,6 +34,7 @@ import androidx.compose.ui.unit.sp
 import com.kyanfocus.BuildConfig
 import com.kyanfocus.data.KyanRepository
 import com.kyanfocus.data.SupabaseRealtimeClient
+import com.kyanfocus.domain.PlanImporter
 import com.kyanfocus.domain.SubjectCode
 import com.kyanfocus.supervision.FocusLockManager
 import com.kyanfocus.supervision.RealtimeSyncForegroundService
@@ -51,11 +52,13 @@ import com.kyanfocus.ui.theme.LocalKyanColors
 fun SupervisionSettingsScreen(
     repository: KyanRepository,
     realtimeClient: SupabaseRealtimeClient,
-    onOpenOtaSheet: () -> Unit
+    onOpenOtaSheet: () -> Unit,
+    onOpenPlanImport: () -> Unit
 ) {
     val colors = LocalKyanColors.current
     val context = LocalContext.current
     val settings by repository.settings.collectAsState()
+    val activePlan by repository.activePlan.collectAsState()
     val realtimeStatus by realtimeClient.connectionState.collectAsState()
 
     var audit by remember { mutableStateOf(UsageStatsHelper.auditPermissions(context)) }
@@ -64,6 +67,7 @@ fun SupervisionSettingsScreen(
     var sbUser by remember(settings.userId) { mutableStateOf(settings.userId) }
     var webAiUrl by remember(settings.webAiUrl) { mutableStateOf(settings.webAiUrl) }
     var mirrorPrefix by remember(settings.otaMirrorPrefix) { mutableStateOf(settings.otaMirrorPrefix) }
+    var pairingCodeInput by remember { mutableStateOf("") }
 
     LaunchedEffect(Unit) {
         audit = UsageStatsHelper.auditPermissions(context)
@@ -189,7 +193,89 @@ fun SupervisionSettingsScreen(
             }
         }
 
-        // 4. Supabase Free-Tier & Web AI & Weak-Network OTA Mirror Config
+        // 4. Plan Import & 5-Second Cross-Device Pairing Code (KYANPAIR1)
+        item {
+            KyanGroupedCard(padding = PaddingValues(16.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "当前计划：${activePlan.planName}",
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = colors.textPrimary
+                        )
+                        Text(
+                            text = "${activePlan.startDate} → ${activePlan.examDate}",
+                            fontSize = 12.sp,
+                            color = colors.textTertiary
+                        )
+                    }
+                    KyanSpringPillButton(
+                        text = "导入 / 切换",
+                        primary = false,
+                        onClick = onOpenPlanImport
+                    )
+                }
+
+                Spacer(Modifier.height(12.dp))
+                OutlinedTextField(
+                    value = pairingCodeInput,
+                    onValueChange = { pairingCodeInput = it },
+                    label = { Text("粘贴电脑端配对码 (KYANPAIR1:...) 一键同步") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    KyanSpringPillButton(
+                        text = "应用配对码并拉取计划",
+                        primary = true,
+                        onClick = {
+                            val decoded = PlanImporter.decodePairingCode(pairingCodeInput)
+                            if (decoded == null) {
+                                Toast.makeText(context, "无效配对码，请从 PC 端「导入计划 → 导出与双端同步」复制", Toast.LENGTH_SHORT).show()
+                            } else {
+                                val next = settings.copy(
+                                    supabaseUrl = decoded.supabaseUrl,
+                                    supabaseAnonKey = decoded.supabaseAnonKey,
+                                    userId = decoded.userId,
+                                    webAiUrl = decoded.webAiUrl.ifBlank { settings.webAiUrl }
+                                )
+                                repository.updateSettings(next)
+                                realtimeClient.connect(next)
+                                pairingCodeInput = ""
+                                Toast.makeText(context, "配对成功，正在同步电脑端最新计划与进度…", Toast.LENGTH_SHORT).show()
+                            }
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
+                    KyanSpringPillButton(
+                        text = "立即同步",
+                        primary = false,
+                        onClick = {
+                            realtimeClient.pullPlanProfileAsync(settings) { ok ->
+                                if (!ok && settings.userId.isNotBlank()) {
+                                    realtimeClient.pushPlanProfileAsync(
+                                        settings,
+                                        repository.buildCloudPlanPayload(settings.userId)
+                                    )
+                                }
+                            }
+                            Toast.makeText(context, "已触发双端同步", Toast.LENGTH_SHORT).show()
+                        }
+                    )
+                }
+            }
+        }
+
+        // 5. Supabase Free-Tier & Web AI & Weak-Network OTA Mirror Config
         item {
             KyanGroupedCard(padding = PaddingValues(16.dp)) {
                 Text(

@@ -27,3 +27,13 @@ export {
   parseSpotlightCommand
 } from './spotlight.mjs';
 export { evaluateLowFrictionTrigger } from './microStart.mjs';
+export {
+  buildDefaultPhasesForSpan,
+  buildBuiltinTemplates,
+  validateAndNormalizeSyllabus,
+  parseImportedSyllabus,
+  exportSyllabusToJson,
+  buildAiSyllabusGeneratorPrompt,
+  encodeSyncPairingCode,
+  decodeSyncPairingCode
+} from './syllabusImporter.mjs';

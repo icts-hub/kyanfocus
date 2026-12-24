@@ -58,9 +58,12 @@ export function TodayDashboard({
     archiveGapAndReflowToday,
     resumeEarlyFromDate,
     getFullSchedule,
+    getSubjectNames,
     openSnipCapture,
     activeFocus
   } = useKyanStore();
+
+  const subjectNames = getSubjectNames();
 
   const isViewingRealToday = selectedDate === getRealTodayIso();
   const isShelvedDay = Boolean(dayPlan.isShelved || dayPlan.overloadMode === 'shelved');
@@ -497,19 +500,19 @@ export function TodayDashboard({
               <div className="grid grid-cols-3 gap-6">
                 {[
                   {
-                    label: '数学一',
+                    label: subjectNames.math1,
                     actual: dayPlan.actualMinutes.math1,
                     target: dayPlan.targetMinutes.math1,
                     dot: 'var(--kf-ring-outer)'
                   },
                   {
-                    label: '841 机械原理',
+                    label: subjectNames.mech841,
                     actual: dayPlan.actualMinutes.mech841,
                     target: dayPlan.targetMinutes.mech841,
                     dot: 'var(--kf-ring-middle)'
                   },
                   {
-                    label: '英语一',
+                    label: subjectNames.english1,
                     actual: dayPlan.actualMinutes.english1,
                     target: dayPlan.targetMinutes.english1,
                     dot: 'var(--kf-ring-inner)'

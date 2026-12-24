@@ -52,14 +52,18 @@ export function resolveAutoCalendarContext(iso, customCalendar = DEFAULT_AUTO_CA
 /**
  * Generates concrete, directly actionable step descriptions for each session slice
  * so the user opens the app and immediately knows the exact step to execute without thinking.
+ * Dynamically adapts to custom imported majors/subjects (not hardcoded to a single textbook!).
  */
-function buildConcreteStepTitle(unit, sessionIndex, totalSessions) {
+function buildConcreteStepTitle(unit, sessionIndex, totalSessions, subjectName = '') {
   if (totalSessions <= 1) {
     return `${unit.chapter} · ${unit.title}`;
   }
   const ratio = sessionIndex / totalSessions;
+  const isXidian841 = /841|机械原理|孙桓/.test(`${subjectName} ${unit.book} ${unit.chapter}`);
+  const isZhangYuMath = /张宇|30讲|36讲|1000题/.test(`${unit.book} ${unit.title}`);
+
   let stepAction = '';
-  if (unit.subject === 'math1') {
+  if (unit.subject === 'math1' && isZhangYuMath) {
     if (unit.phase === 'foundation') {
       stepAction =
         sessionIndex === 1
@@ -80,7 +84,7 @@ function buildConcreteStepTitle(unit, sessionIndex, totalSessions) {
     } else {
       stepAction = '李林 6/4 套卷限时全真模考 + 错题本高频速览';
     }
-  } else if (unit.subject === 'mech841') {
+  } else if (unit.subject === 'mech841' && isXidian841) {
     if (unit.phase === 'foundation') {
       stepAction =
         ratio <= 0.5
@@ -99,8 +103,6 @@ function buildConcreteStepTitle(unit, sessionIndex, totalSessions) {
     } else {
       stepAction = '841 全真限时模考 + 圆规直尺作图与公式核对';
     }
-  } else if (unit.subject === 'english1') {
-    stepAction = unit.title;
   } else {
     stepAction = unit.title;
   }
@@ -111,7 +113,7 @@ function buildConcreteStepTitle(unit, sessionIndex, totalSessions) {
 /**
  * Expand unit definitions for a phase & subject into an ordered concrete session queue.
  */
-function buildSubjectSessionQueue(units, phaseCode, subject, tier) {
+function buildSubjectSessionQueue(units, phaseCode, subject, tier, subjectName = '') {
   const matching = units.filter(
     (u) => u.phase === phaseCode && u.subject === subject && u.tier === tier
   );
@@ -125,7 +127,7 @@ function buildSubjectSessionQueue(units, phaseCode, subject, tier) {
         tier: u.tier,
         book: u.book,
         chapter: u.chapter,
-        title: buildConcreteStepTitle(u, s, total),
+        title: buildConcreteStepTitle(u, s, total, subjectName),
         sourceRef: `${u.book} · ${u.chapter}`,
         recommendedSlot: u.recommendedSlot ?? '09:00-11:00',
         estimatedMinutes: u.estimatedMinutes,
@@ -254,8 +256,9 @@ export function generateFullSchedule(syllabus, options = {}) {
       flexible: { math1: 0, mech841: 0, english1: 0, politics: 0 }
     };
     for (const subj of subjects) {
-      queues[phase.code].core[subj] = buildSubjectSessionQueue(syllabus.units, phase.code, subj, 'core');
-      queues[phase.code].flexible[subj] = buildSubjectSessionQueue(syllabus.units, phase.code, subj, 'flexible');
+      const subjName = syllabus.profile?.subjects?.[subj]?.name ?? subj;
+      queues[phase.code].core[subj] = buildSubjectSessionQueue(syllabus.units, phase.code, subj, 'core', subjName);
+      queues[phase.code].flexible[subj] = buildSubjectSessionQueue(syllabus.units, phase.code, subj, 'flexible', subjName);
     }
   }
 
@@ -317,14 +320,15 @@ export function generateFullSchedule(syllabus, options = {}) {
         if (budget <= 0) continue;
 
         if (isDeLoaded) {
+          const sName = syllabus.profile?.subjects?.[subj]?.name ?? subj;
           const label =
             subj === 'english1'
-              ? '保底维护：红宝书/墨墨核心词打卡 40 词'
+              ? `保底维护：${sName}核心词打卡 40 词`
               : subj === 'math1'
-              ? '保底维护：数学一保持手感 2 道计算题（防断手感）'
+              ? `保底维护：${sName}保持手感 2 道计算题（防断手感）`
               : subj === 'mech841'
-              ? '保底维护：841 机械原理核心概念/公式速记 1 节'
-              : '保底维护：政治选择题 15 题速刷';
+              ? `保底维护：${sName}核心概念/公式速记 1 节`
+              : `保底维护：${sName}选择题 15 题速刷`;
 
           tasks.push({
             id: `t-${date}-${taskSeq++}`,

@@ -51,14 +51,14 @@ export function HeatmapView() {
       <div className="flex items-center justify-between">
         <div>
           <div className="text-[15px] font-medium" style={{ color: 'var(--kf-text-primary)' }}>
-            2028 考研 361 天年度热力图
+            {schedule.totalStudyDays} 天年度热力图
           </div>
           <div className="text-[12px]" style={{ color: 'var(--kf-text-tertiary)' }}>
-            2026-12-24 至 2027-12-19 · 仅当数学达标 + 单词打卡 + 到期错题清零时完全点亮
+            {schedule.days[0]?.date} 至 {schedule.days[schedule.days.length - 1]?.date} · 仅当主科达标 + 外语打卡 + 到期错题清零时完全点亮
           </div>
         </div>
         <div className="kf-tabular text-[12px]" style={{ color: 'var(--kf-text-secondary)' }}>
-          已点亮 {litDays} / 361 天
+          已点亮 {litDays} / {schedule.totalStudyDays} 天
         </div>
       </div>
 

@@ -259,6 +259,31 @@ create index if not exists idx_inbox_thoughts_user_status
   on public.inbox_thoughts (user_id, status, captured_at desc);
 
 -- ----------------------------------------------------------------------------
+-- 11. user_plan_profiles: Universal custom syllabus + bidirectional cross-device sync
+--     Syncs imported custom plans (any university/major), custom subject names,
+--     shelved ranges, overload dates, task completions, ring minutes & mistakes
+--     between Windows 11 and Android in <1s via Supabase Realtime!
+-- ----------------------------------------------------------------------------
+create table if not exists public.user_plan_profiles (
+  user_id uuid primary key references auth.users(id) on delete cascade,
+  plan_id text not null default 'xidian-841-2028',
+  plan_name text not null default '西电机电 2028 · 841 机械原理',
+  target_university text not null default '西安电子科技大学',
+  target_school text not null default '机电工程学院',
+  start_date date not null default '2026-12-24',
+  exam_date date not null default '2027-12-20',
+  syllabus_json jsonb not null,
+  shelved_ranges jsonb not null default '[]'::jsonb,
+  overload_dates jsonb not null default '{}'::jsonb,
+  completed_task_ids jsonb not null default '{}'::jsonb,
+  actual_minutes_by_date jsonb not null default '{}'::jsonb,
+  mistakes_snapshot jsonb not null default '[]'::jsonb,
+  updated_by text not null default 'desktop_win' check (updated_by in ('desktop_win', 'android')),
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+-- ----------------------------------------------------------------------------
 -- Triggers for updated_at
 -- ----------------------------------------------------------------------------
 do $$
@@ -267,7 +292,8 @@ declare
 begin
   foreach tbl in array array[
     'study_phases', 'syllabus_units', 'daily_plans', 'tasks',
-    'focus_sessions', 'mistake_cards', 'daily_reviews', 'energy_logs', 'inbox_thoughts'
+    'focus_sessions', 'mistake_cards', 'daily_reviews', 'energy_logs',
+    'inbox_thoughts', 'user_plan_profiles'
   ]
   loop
     execute format('drop trigger if exists trg_%s_updated_at on public.%s', tbl, tbl);
@@ -287,7 +313,8 @@ declare
 begin
   foreach tbl in array array[
     'study_phases', 'syllabus_units', 'daily_plans', 'tasks', 'focus_sessions',
-    'mistake_cards', 'violation_logs', 'daily_reviews', 'energy_logs', 'inbox_thoughts'
+    'mistake_cards', 'violation_logs', 'daily_reviews', 'energy_logs',
+    'inbox_thoughts', 'user_plan_profiles'
   ]
   loop
     execute format('alter table public.%s enable row level security', tbl);
@@ -306,7 +333,7 @@ do $$
 declare
   tbl text;
 begin
-  foreach tbl in array array['focus_sessions', 'daily_plans', 'tasks', 'mistake_cards', 'inbox_thoughts']
+  foreach tbl in array array['focus_sessions', 'daily_plans', 'tasks', 'mistake_cards', 'inbox_thoughts', 'user_plan_profiles']
   loop
     if not exists (
       select 1

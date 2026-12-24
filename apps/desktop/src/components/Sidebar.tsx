@@ -1,5 +1,5 @@
 import { motion } from 'framer-motion';
-import { Sun, Calendar, Layers, TrendingUp, Settings } from 'lucide-react';
+import { Sun, Calendar, Layers, TrendingUp, Settings, FolderInput } from 'lucide-react';
 import { useKyanStore, type NavTab } from '../store/useKyanStore';
 import { controlWindow } from '../lib/tauriBridge';
 import { APP_CURRENT_VERSION } from '../lib/otaUpdater';
@@ -22,7 +22,10 @@ export function Sidebar({
   dueMistakeCount,
   upcomingMilestones
 }: SidebarProps) {
-  const { activeTab, setActiveTab, openSheet, syncStatus, otaInfo } = useKyanStore();
+  const { activeTab, setActiveTab, openSheet, syncStatus, otaInfo, activeSyllabus } = useKyanStore();
+  const planDays = activeSyllabus?.profile?.totalStudyDays ?? 361;
+  const targetShort = activeSyllabus?.profile?.targetUniversity || '目标院校';
+  const examDateFormatted = (activeSyllabus?.profile?.examDate || '2027-12-20').replace(/-/g, '.');
 
   const navItems: Array<{
     id: NavTab;
@@ -31,7 +34,7 @@ export function Sidebar({
     badge?: number;
   }> = [
     { id: 'today', label: '今日', Icon: Sun, badge: pendingCoreCount || undefined },
-    { id: 'planner', label: '361 天规划', Icon: Calendar },
+    { id: 'planner', label: `${planDays} 天规划`, Icon: Calendar },
     { id: 'mistakes', label: '错题队列', Icon: Layers, badge: dueMistakeCount || undefined },
     { id: 'review', label: '复盘与精力', Icon: TrendingUp }
   ];
@@ -121,11 +124,23 @@ export function Sidebar({
 
         {/* Quiet Administrative Milestones */}
         <div className="flex flex-col gap-2.5 px-2.5">
-          <div
-            className="text-[11px] font-medium tracking-wide"
-            style={{ color: 'var(--kf-text-tertiary)' }}
-          >
-            西电机电 · 行政节点
+          <div className="flex items-center justify-between gap-2">
+            <div
+              className="truncate text-[11px] font-medium tracking-wide"
+              style={{ color: 'var(--kf-text-tertiary)' }}
+            >
+              {targetShort} · 节点
+            </div>
+            <button
+              type="button"
+              onClick={() => openSheet('planImport')}
+              title="切换专业模板、导入自定义计划或双端同步"
+              className="flex shrink-0 items-center gap-1 text-[11px] hover:underline"
+              style={{ color: 'var(--kf-accent-blue)' }}
+            >
+              <FolderInput className="h-3 w-3" />
+              <span>导入计划</span>
+            </button>
           </div>
           <div className="flex flex-col gap-2">
             {upcomingMilestones.slice(0, 3).map((m) => (
@@ -158,7 +173,7 @@ export function Sidebar({
           }}
         >
           <div className="text-[11px]" style={{ color: 'var(--kf-text-tertiary)' }}>
-            2027.12.20 初试倒计时
+            {examDateFormatted} 初试倒计时
           </div>
           <div className="mt-0.5 flex items-baseline gap-1">
             <span

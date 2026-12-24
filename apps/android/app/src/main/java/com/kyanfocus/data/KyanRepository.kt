@@ -2,10 +2,12 @@ package com.kyanfocus.data
 
 import android.content.Context
 import android.content.SharedPreferences
+import com.kyanfocus.domain.ActivePlanProfile
 import com.kyanfocus.domain.KaoyanCalendar
 import com.kyanfocus.domain.MasteryLevel
 import com.kyanfocus.domain.MistakeCard
 import com.kyanfocus.domain.MobileTask
+import com.kyanfocus.domain.PlanImporter
 import com.kyanfocus.domain.SubjectCode
 import com.kyanfocus.domain.SyncSettings
 import com.kyanfocus.widget.KyanFocusWidgetProvider
@@ -14,20 +16,27 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import org.json.JSONArray
 import org.json.JSONObject
+import java.time.Instant
 import java.time.LocalDate
 import java.util.UUID
 
 /**
- * Offline-first local repository for KyanFocus Android.
- * Shares persisted state synchronously with Home Screen AppWidgetProvider and AccessibilityService.
+ * Offline-first + Bidirectional Supabase Sync repository for KyanFocus Android.
+ * Shares persisted state synchronously with Home Screen AppWidgetProvider, AccessibilityService,
+ * and SupabaseRealtimeClient (`user_plan_profiles`).
  */
 class KyanRepository(private val context: Context) {
 
     private val prefs: SharedPreferences =
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
+    var onLocalStateChanged: (() -> Unit)? = null
+
     private val _settings = MutableStateFlow(loadSettings())
     val settings: StateFlow<SyncSettings> = _settings.asStateFlow()
+
+    private val _activePlan = MutableStateFlow(loadActivePlan())
+    val activePlan: StateFlow<ActivePlanProfile> = _activePlan.asStateFlow()
 
     private val _tasks = MutableStateFlow(loadTasks())
     val tasks: StateFlow<List<MobileTask>> = _tasks.asStateFlow()
@@ -41,7 +50,7 @@ class KyanRepository(private val context: Context) {
     private val _widgetCardIndex = MutableStateFlow(prefs.getInt(KEY_WIDGET_INDEX, 0))
     val widgetCardIndex: StateFlow<Int> = _widgetCardIndex.asStateFlow()
 
-    fun updateSettings(next: SyncSettings) {
+    fun updateSettings(next: SyncSettings, triggerSync: Boolean = false) {
         _settings.value = next
         prefs.edit()
             .putString(KEY_SB_URL, next.supabaseUrl.trim())
@@ -53,15 +62,30 @@ class KyanRepository(private val context: Context) {
             .putString(KEY_SHELVED_UNTIL, next.shelvedUntilDate)
             .apply()
         KyanFocusWidgetProvider.refreshAll(context)
+        if (triggerSync) onLocalStateChanged?.invoke()
+    }
+
+    fun applyImportedPlan(profile: ActivePlanProfile, newTasks: List<MobileTask>, pushToCloud: Boolean = true) {
+        val stamped = profile.copy(
+            syllabusJson = PlanImporter.buildPortableSyllabusJson(profile, newTasks),
+            updatedAt = Instant.now().toString()
+        )
+        _activePlan.value = stamped
+        saveActivePlan(stamped)
+        _tasks.value = newTasks
+        saveTasks(newTasks)
+        recomputeRings(newTasks)
+        KyanFocusWidgetProvider.refreshAll(context)
+        if (pushToCloud) onLocalStateChanged?.invoke()
     }
 
     fun shelveForDays(days: Int) {
         val resumeDate = LocalDate.now().plusDays(days.toLong()).toString()
-        updateSettings(_settings.value.copy(shelvedUntilDate = resumeDate))
+        updateSettings(_settings.value.copy(shelvedUntilDate = resumeDate), triggerSync = true)
     }
 
     fun resumeEarlyToday() {
-        updateSettings(_settings.value.copy(shelvedUntilDate = ""))
+        updateSettings(_settings.value.copy(shelvedUntilDate = ""), triggerSync = true)
     }
 
     fun isCurrentlyShelved(today: LocalDate = LocalDate.now()): Boolean {
@@ -78,6 +102,7 @@ class KyanRepository(private val context: Context) {
         saveTasks(next)
         recomputeRings(next)
         KyanFocusWidgetProvider.refreshAll(context)
+        onLocalStateChanged?.invoke()
     }
 
     fun addMistake(
@@ -117,6 +142,7 @@ class KyanRepository(private val context: Context) {
         _mistakes.value = updated
         saveMistakes(updated)
         KyanFocusWidgetProvider.refreshAll(context)
+        onLocalStateChanged?.invoke()
         return card
     }
 
@@ -130,6 +156,7 @@ class KyanRepository(private val context: Context) {
         _mistakes.value = next
         saveMistakes(next)
         KyanFocusWidgetProvider.refreshAll(context)
+        onLocalStateChanged?.invoke()
         return updatedCard
     }
 
@@ -146,6 +173,174 @@ class KyanRepository(private val context: Context) {
         KyanFocusWidgetProvider.refreshAll(context)
     }
 
+    /**
+     * Build the exact `user_plan_profiles` JSON payload shared with Windows Desktop.
+     */
+    fun buildCloudPlanPayload(userId: String): JSONObject {
+        val plan = _activePlan.value
+        val today = LocalDate.now()
+        val todayStr = today.toString()
+
+        val syllabusObj = runCatching {
+            JSONObject(PlanImporter.buildPortableSyllabusJson(plan, _tasks.value))
+        }.getOrElse { JSONObject() }
+
+        val shelvedArr = JSONArray()
+        if (isCurrentlyShelved(today)) {
+            val endDate = runCatching { LocalDate.parse(_settings.value.shelvedUntilDate).minusDays(1).toString() }
+                .getOrDefault(todayStr)
+            shelvedArr.put(
+                JSONObject().apply {
+                    put("start", todayStr)
+                    put("end", endDate)
+                    put("reason", "手机端搁置休战")
+                }
+            )
+        }
+
+        val completedObj = JSONObject()
+        val actualToday = JSONObject().apply {
+            put("math1", 0)
+            put("mech841", 0)
+            put("english1", 0)
+            put("politics", 0)
+        }
+        _tasks.value.forEach { t ->
+            if (t.completed) {
+                completedObj.put(t.id, true)
+                actualToday.put(t.subject.code, actualToday.optInt(t.subject.code, 0) + t.estimatedMinutes)
+            }
+        }
+        val actualByDate = JSONObject().put(todayStr, actualToday)
+
+        val mistakesArr = JSONArray()
+        _mistakes.value.forEach { m ->
+            mistakesArr.put(
+                JSONObject().apply {
+                    put("id", m.id)
+                    put("subject", m.subject.code)
+                    put("bookRef", m.bookRef)
+                    put("pageNo", m.pageNo)
+                    put("questionNo", m.questionNo)
+                    put("coreInsight", m.coreInsight)
+                    put("errorTags", JSONArray())
+                    put("masteryLevel", m.mastery.code)
+                    put("intervalStep", m.intervalStep)
+                    put("intervalDays", m.intervalDays)
+                    put("reviewCount", 1)
+                    put("nextReviewDate", m.nextReviewDate)
+                    put("archived", false)
+                }
+            )
+        }
+
+        return JSONObject().apply {
+            put("user_id", userId)
+            put("plan_id", plan.planId)
+            put("plan_name", plan.planName)
+            put("target_university", plan.targetUniversity)
+            put("target_school", plan.targetSchool)
+            put("start_date", plan.startDate)
+            put("exam_date", plan.examDate)
+            put("syllabus_json", syllabusObj)
+            put("shelved_ranges", shelvedArr)
+            put("overload_dates", JSONObject())
+            put("completed_task_ids", completedObj)
+            put("actual_minutes_by_date", actualByDate)
+            put("mistakes_snapshot", mistakesArr)
+            put("updated_by", "android")
+            put("updated_at", Instant.now().toString())
+        }
+    }
+
+    /**
+     * Apply incoming `user_plan_profiles` snapshot synced live from Windows Desktop.
+     */
+    fun applyRemotePlanProfile(row: JSONObject) {
+        runCatching {
+            val sylObj = row.optJSONObject("syllabus_json")
+            val parsed = if (sylObj != null) PlanImporter.parseJsonSyllabus(sylObj.toString()) else null
+            if (parsed is com.kyanfocus.domain.PlanImportResult.Success) {
+                val syncedProfile = parsed.profile.copy(
+                    planId = row.optString("plan_id", parsed.profile.planId),
+                    planName = row.optString("plan_name", parsed.profile.planName),
+                    targetUniversity = row.optString("target_university", parsed.profile.targetUniversity),
+                    targetSchool = row.optString("target_school", parsed.profile.targetSchool),
+                    startDate = row.optString("start_date", parsed.profile.startDate),
+                    examDate = row.optString("exam_date", parsed.profile.examDate),
+                    updatedAt = row.optString("updated_at", Instant.now().toString())
+                )
+                val completedMap = row.optJSONObject("completed_task_ids")
+                val mergedTasks = parsed.tasks.map { t ->
+                    t.copy(completed = completedMap?.optBoolean(t.id, t.completed) ?: t.completed)
+                }
+                applyImportedPlan(syncedProfile, mergedTasks, pushToCloud = false)
+            }
+
+            // Sync shelved pause windows from Desktop
+            val shelvedArr = row.optJSONArray("shelved_ranges")
+            val today = LocalDate.now()
+            var resumeUntil = ""
+            if (shelvedArr != null) {
+                for (i in 0 until shelvedArr.length()) {
+                    val r = shelvedArr.optJSONObject(i) ?: continue
+                    val start = runCatching { LocalDate.parse(r.optString("start")) }.getOrNull() ?: continue
+                    val end = runCatching { LocalDate.parse(r.optString("end")) }.getOrNull() ?: continue
+                    if (!today.isBefore(start) && !today.isAfter(end)) {
+                        resumeUntil = end.plusDays(1).toString()
+                        break
+                    }
+                }
+            }
+            if (resumeUntil != _settings.value.shelvedUntilDate) {
+                updateSettings(_settings.value.copy(shelvedUntilDate = resumeUntil), triggerSync = false)
+            }
+
+            // Sync Ebbinghaus mistake cards from Desktop
+            val mArr = row.optJSONArray("mistakes_snapshot")
+            if (mArr != null && mArr.length() > 0) {
+                val syncedMistakes = (0 until mArr.length()).mapNotNull { i ->
+                    val o = mArr.optJSONObject(i) ?: return@mapNotNull null
+                    MistakeCard(
+                        id = o.optString("id", "mc-sync-$i"),
+                        subject = SubjectCode.fromCode(o.optString("subject")),
+                        bookRef = o.optString("bookRef", "错题卡"),
+                        pageNo = o.optString("pageNo", ""),
+                        questionNo = o.optString("questionNo", ""),
+                        coreInsight = o.optString("coreInsight", ""),
+                        mastery = MasteryLevel.entries.firstOrNull { it.code == o.optString("masteryLevel") }
+                            ?: MasteryLevel.FUZZY,
+                        intervalStep = o.optInt("intervalStep", 1),
+                        intervalDays = o.optInt("intervalDays", 3),
+                        nextReviewDate = o.optString("nextReviewDate", LocalDate.now().toString())
+                    )
+                }
+                if (syncedMistakes.isNotEmpty()) {
+                    _mistakes.value = syncedMistakes
+                    saveMistakes(syncedMistakes)
+                }
+            }
+
+            // Update 3-ring ratios from today's actual_minutes_by_date if present
+            val actualToday = row.optJSONObject("actual_minutes_by_date")?.optJSONObject(today.toString())
+            if (actualToday != null) {
+                val mPct = (actualToday.optInt("math1", 0) / 150f).coerceIn(0f, 1f)
+                val pPct = (actualToday.optInt("mech841", 0) / 60f).coerceIn(0f, 1f)
+                val ePct = (actualToday.optInt("english1", 0) / 60f).coerceIn(0f, 1f)
+                if (mPct > 0f || pPct > 0f || ePct > 0f) {
+                    _ringProgress.value = Triple(mPct, pPct, ePct)
+                    prefs.edit()
+                        .putFloat(KEY_RING_MATH, mPct)
+                        .putFloat(KEY_RING_MECH, pPct)
+                        .putFloat(KEY_RING_ENG, ePct)
+                        .apply()
+                }
+            }
+
+            KyanFocusWidgetProvider.refreshAll(context)
+        }
+    }
+
     private fun recomputeRings(tasks: List<MobileTask>) {
         fun ratio(subj: SubjectCode): Float {
             val all = tasks.filter { it.subject == subj }
@@ -154,19 +349,52 @@ class KyanRepository(private val context: Context) {
             val total = all.sumOf { it.estimatedMinutes }.coerceAtLeast(1)
             return (done.toFloat() / total.toFloat()).coerceIn(0f, 1f)
         }
-        val triple = Triple(
-            ratio(SubjectCode.MATH1).coerceAtLeast(0.72f.takeIf { tasks.firstOrNull()?.completed == false } ?: ratio(SubjectCode.MATH1)),
-            ratio(SubjectCode.MECH841),
-            ratio(SubjectCode.ENGLISH1)
-        )
         val actual = Triple(ratio(SubjectCode.MATH1), ratio(SubjectCode.MECH841), ratio(SubjectCode.ENGLISH1))
-        val chosen = if (actual == Triple(0f, 0f, 0f)) triple else actual
-        _ringProgress.value = chosen
+        _ringProgress.value = actual
         prefs.edit()
-            .putFloat(KEY_RING_MATH, chosen.first)
-            .putFloat(KEY_RING_MECH, chosen.second)
-            .putFloat(KEY_RING_ENG, chosen.third)
+            .putFloat(KEY_RING_MATH, actual.first)
+            .putFloat(KEY_RING_MECH, actual.second)
+            .putFloat(KEY_RING_ENG, actual.third)
             .apply()
+    }
+
+    private fun loadActivePlan(): ActivePlanProfile {
+        val raw = prefs.getString(KEY_ACTIVE_PLAN_JSON, null) ?: return ActivePlanProfile()
+        return runCatching {
+            val o = JSONObject(raw)
+            ActivePlanProfile(
+                planId = o.optString("planId", "xidian-841-2028"),
+                planName = o.optString("planName", "西电机电 2028 · 841 机械原理"),
+                targetUniversity = o.optString("targetUniversity", "西安电子科技大学"),
+                targetSchool = o.optString("targetSchool", "机电工程学院"),
+                startDate = o.optString("startDate", "2026-12-24"),
+                examDate = o.optString("examDate", "2027-12-20"),
+                math1Name = o.optString("math1Name", "数学一"),
+                mech841Name = o.optString("mech841Name", "841 机械原理"),
+                english1Name = o.optString("english1Name", "英语一"),
+                politicsName = o.optString("politicsName", "思想政治理论"),
+                syllabusJson = o.optString("syllabusJson", ""),
+                updatedAt = o.optString("updatedAt", "")
+            )
+        }.getOrElse { ActivePlanProfile() }
+    }
+
+    private fun saveActivePlan(plan: ActivePlanProfile) {
+        val o = JSONObject().apply {
+            put("planId", plan.planId)
+            put("planName", plan.planName)
+            put("targetUniversity", plan.targetUniversity)
+            put("targetSchool", plan.targetSchool)
+            put("startDate", plan.startDate)
+            put("examDate", plan.examDate)
+            put("math1Name", plan.math1Name)
+            put("mech841Name", plan.mech841Name)
+            put("english1Name", plan.english1Name)
+            put("politicsName", plan.politicsName)
+            put("syllabusJson", plan.syllabusJson)
+            put("updatedAt", plan.updatedAt)
+        }
+        prefs.edit().putString(KEY_ACTIVE_PLAN_JSON, o.toString()).apply()
     }
 
     private fun loadSettings(): SyncSettings = SyncSettings(
@@ -186,7 +414,7 @@ class KyanRepository(private val context: Context) {
     )
 
     private fun loadTasks(): List<MobileTask> {
-        val raw = prefs.getString(KEY_TASKS_JSON, null) ?: return defaultSeedTasks()
+        val raw = prefs.getString(KEY_TASKS_JSON, null) ?: return PlanImporter.BUILTIN_TEMPLATES.first().starterTasks
         return runCatching {
             val arr = JSONArray(raw)
             (0 until arr.length()).map { i ->
@@ -201,7 +429,7 @@ class KyanRepository(private val context: Context) {
                     completed = o.optBoolean("completed", false)
                 )
             }
-        }.getOrElse { defaultSeedTasks() }
+        }.getOrElse { PlanImporter.BUILTIN_TEMPLATES.first().starterTasks }
     }
 
     private fun saveTasks(tasks: List<MobileTask>) {
@@ -268,36 +496,6 @@ class KyanRepository(private val context: Context) {
         prefs.edit().putString(KEY_MISTAKES_JSON, arr.toString()).apply()
     }
 
-    private fun defaultSeedTasks(): List<MobileTask> = listOf(
-        MobileTask(
-            id = "mob-t-1",
-            subject = SubjectCode.MATH1,
-            title = "第1讲 函数极限与连续 · 听课精讲 + 1000题 A组",
-            sourceRef = "张宇基础30讲 · 高数第1讲",
-            slot = "08:30",
-            estimatedMinutes = 150,
-            completed = false
-        ),
-        MobileTask(
-            id = "mob-t-2",
-            subject = SubjectCode.MECH841,
-            title = "第2章 机构结构分析与自由度 · 虚约束核对",
-            sourceRef = "孙桓《机械原理》第9版",
-            slot = "14:30",
-            estimatedMinutes = 50,
-            completed = false
-        ),
-        MobileTask(
-            id = "mob-t-3",
-            subject = SubjectCode.ENGLISH1,
-            title = "红宝书核心词循环 60 词 + 拆解长难句 2 句",
-            sourceRef = "红宝书 / 墨墨 + 黄皮书长难句",
-            slot = "19:00",
-            estimatedMinutes = 60,
-            completed = true
-        )
-    )
-
     private fun defaultSeedMistakes(): List<MistakeCard> {
         val today = LocalDate.now().toString()
         return listOf(
@@ -324,24 +522,13 @@ class KyanRepository(private val context: Context) {
                 intervalStep = 0,
                 intervalDays = 1,
                 nextReviewDate = today
-            ),
-            MistakeCard(
-                id = "mc-android-3",
-                subject = SubjectCode.ENGLISH1,
-                bookRef = "黄皮书 2015 Text 2",
-                pageNo = "62",
-                questionNo = "Q28",
-                coreInsight = "注意 while 引导让步而非并列；干扰项偷换主语范围。",
-                mastery = MasteryLevel.FUZZY,
-                intervalStep = 1,
-                intervalDays = 3,
-                nextReviewDate = today
             )
         )
     }
 
     companion object {
         private const val PREFS_NAME = "kyanfocus_android_store"
+        private const val KEY_ACTIVE_PLAN_JSON = "active_plan_json"
         private const val KEY_SB_URL = "sb_url"
         private const val KEY_SB_KEY = "sb_key"
         private const val KEY_SB_USER = "sb_user"

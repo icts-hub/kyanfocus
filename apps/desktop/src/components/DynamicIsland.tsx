@@ -20,13 +20,6 @@ import { getSmtcStatus, sendSmtcAction, type SmtcStatus } from '../lib/tauriBrid
 import { whiteNoiseEngine, type NoisePreset } from '../lib/whiteNoise';
 import { ISLAND_SPRING, TAP_FEEDBACK } from '../lib/motion';
 
-const SUBJECT_NAMES: Record<string, string> = {
-  math1: '数学一',
-  mech841: '841 机械原理',
-  english1: '英语一',
-  politics: '政治'
-};
-
 function formatClock(totalSeconds: number): string {
   const s = Math.max(0, Math.floor(totalSeconds));
   const mm = Math.floor(s / 60);
@@ -51,9 +44,12 @@ export function DynamicIsland() {
     switchAiRelayToPrompt,
     flowbackAiRelayToMistake,
     dismissAiRelay,
+    getSubjectNames,
     openSheet,
     showToast
   } = useKyanStore();
+
+  const subjectNames = getSubjectNames();
 
   const [hovered, setHovered] = useState(false);
   const [dragActive, setDragActive] = useState(false);
@@ -226,7 +222,7 @@ export function DynamicIsland() {
                 <Upload className="h-5 w-5 text-[#64B5FF]" strokeWidth={1.7} />
                 <div className="text-[14px] font-medium text-white">松手收容题目截图</div>
                 <div className="text-[11px] text-[#8E8E93]">
-                  自动继承「{SUBJECT_NAMES[activeFocus?.subject ?? 'math1']}」并归档至艾宾浩斯错题队列
+                  自动继承「{subjectNames[activeFocus?.subject ?? 'math1']}」并归档至艾宾浩斯错题队列
                 </div>
               </div>
             </motion.div>
@@ -335,7 +331,7 @@ export function DynamicIsland() {
                 <div className="min-w-0 flex-1">
                   <div className="truncate text-[14px] font-medium text-white">
                     {activeFocus
-                      ? `${SUBJECT_NAMES[activeFocus.subject]} · ${activeFocus.taskTitle}`
+                      ? `${subjectNames[activeFocus.subject]} · ${activeFocus.taskTitle}`
                       : '专注完成 · 休息倒计时'}
                   </div>
                   <div className="text-[11px] text-[#8E8E93]">
@@ -534,7 +530,7 @@ export function DynamicIsland() {
             >
               <span className="h-[7px] w-[7px] rounded-full bg-[#0A84FF]" />
               <span className="max-w-[140px] truncate text-[13px] font-medium text-[#F5F5F7]">
-                {activeFocus ? SUBJECT_NAMES[activeFocus.subject] : '休息中'}
+                {activeFocus ? subjectNames[activeFocus.subject] : '休息中'}
               </span>
               <span className="kf-tabular text-[14px] font-semibold text-white">
                 {formatClock(remaining)}

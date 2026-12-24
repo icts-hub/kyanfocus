@@ -1,19 +1,13 @@
 import { useState } from 'react';
 import { motion } from 'framer-motion';
 import { Plus } from 'lucide-react';
-import { diffDays, type MasteryLevel, type SubjectCode } from '@scheduler';
+import { diffDays, type MasteryLevel } from '@scheduler';
 import { useKyanStore } from '../store/useKyanStore';
 import { IOS_SPRING, TAP_FEEDBACK } from '../lib/motion';
 
-const SUBJ_LABELS: Record<SubjectCode, string> = {
-  math1: '数学一',
-  mech841: '841 机械原理',
-  english1: '英语一',
-  politics: '政治'
-};
-
 export function MistakesView() {
-  const { mistakes, selectedDate, reviewMistakeCard, openSheet } = useKyanStore();
+  const { mistakes, selectedDate, reviewMistakeCard, openSheet, getSubjectNames } = useKyanStore();
+  const subjectNames = getSubjectNames();
   const [filter, setFilter] = useState<'due' | 'all'>('due');
 
   const activeCards = mistakes.filter((m) => !m.archived);
@@ -96,7 +90,7 @@ export function MistakesView() {
             >
               <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-2 text-[12px]" style={{ color: 'var(--kf-text-tertiary)' }}>
-                  <span>{SUBJ_LABELS[card.subject]}</span>
+                  <span>{subjectNames[card.subject]}</span>
                   <span>·</span>
                   <span className="kf-tabular">下次复查 {card.nextReviewDate}</span>
                   <span>·</span>

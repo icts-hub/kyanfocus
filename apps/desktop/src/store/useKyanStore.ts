@@ -22,12 +22,16 @@ import {
   type RolloverStrategy,
   type ScheduledTask,
   type ShelvedRange,
-  type SubjectCode
+  type SubjectCode,
+  type SyllabusDocument
 } from '@scheduler';
 import {
+  pullPlanProfileOnce,
   pushFocusSessionOptimistic,
   pushMistakeCardOptimistic,
+  pushPlanProfileOptimistic,
   pushViolationLogOptimistic,
+  type RemotePlanProfileRow,
   type SupabaseConfig
 } from '../lib/supabase';
 import {
@@ -149,7 +153,10 @@ interface KyanStoreState {
   lastAutoHealedDate: string | null;
   autoPlanNotice: string | null;
 
-  // Core Schedule State
+  // Core Schedule State (Universal: supports any imported plan/university/major!)
+  activeSyllabus: SyllabusDocument;
+  planUpdatedAt: string | null;
+  lastSyncedAt: string | null;
   overloadDates: Record<string, OverloadMode>;
   shelvedRanges: ShelvedRange[];
   completedTaskIds: Record<string, boolean>;
@@ -172,7 +179,16 @@ interface KyanStoreState {
 
   // Modals & Sheets
   spotlightOpen: boolean;
-  activeSheet: null | 'mistake' | 'thought' | 'microStart' | 'rollover' | 'shelve' | 'settings' | 'update';
+  activeSheet:
+    | null
+    | 'mistake'
+    | 'thought'
+    | 'microStart'
+    | 'rollover'
+    | 'shelve'
+    | 'planImport'
+    | 'settings'
+    | 'update';
   draftMistakeImage: string | null;
   draftMistakePrefill: Partial<MistakeItem> | null;
   toastMessage: string | null;
@@ -206,8 +222,13 @@ interface KyanStoreState {
   // Schedule & Task Actions (Optimistic UI)
   syncToTodayAndAutoHeal: (forceNotice?: boolean) => void;
   jumpToToday: () => void;
+  getSubjectNames: () => Record<SubjectCode, string>;
   getFullSchedule: () => FullSchedule;
   getSelectedDayPlan: () => DailyPlan;
+  importActiveSyllabus: (syllabus: SyllabusDocument, resetProgress?: boolean) => void;
+  pushCloudPlanSnapshot: () => Promise<void>;
+  pullCloudPlanSnapshot: (silent?: boolean) => Promise<void>;
+  applyRemotePlanProfile: (row: RemotePlanProfileRow) => void;
   toggleTaskComplete: (task: ScheduledTask) => void;
   toggleOverloadMode: (date: string, mode?: OverloadMode) => void;
   applyRollover: (fromDate: string, strategy: RolloverStrategy) => void;
@@ -448,6 +469,13 @@ export const useKyanStore = create<KyanStoreState>()(
       lastAutoHealedDate: null,
       autoPlanNotice: null,
 
+      activeSyllabus: {
+        ...(syllabusData as unknown as SyllabusDocument),
+        planId: 'xidian-841-2028',
+        planName: '西电机电 2028 · 841 机械原理'
+      },
+      planUpdatedAt: null,
+      lastSyncedAt: null,
       overloadDates: {},
       shelvedRanges: [],
       completedTaskIds: { 't-2026-12-24-3': true },
@@ -562,9 +590,21 @@ export const useKyanStore = create<KyanStoreState>()(
         set({ selectedDate: today, activeTab: 'today', todaySubTab: 'tasks' });
       },
 
+      getSubjectNames: () => {
+        const subj = (get().activeSyllabus ?? (syllabusData as unknown as SyllabusDocument)).profile
+          ?.subjects;
+        return {
+          math1: subj?.math1?.name || '数学一',
+          mech841: subj?.mech841?.name || '专业课',
+          english1: subj?.english1?.name || '英语一',
+          politics: subj?.politics?.name || '思想政治理论'
+        };
+      },
+
       getFullSchedule: () => {
         const s = get();
-        const base = generateFullSchedule(syllabusData, {
+        const activeSyl = s.activeSyllabus ?? (syllabusData as unknown as SyllabusDocument);
+        const base = generateFullSchedule(activeSyl as unknown as Record<string, unknown>, {
           overloadDates: s.overloadDates,
           shelvedRanges: s.shelvedRanges,
           mistakeCards: s.mistakes,
@@ -606,9 +646,11 @@ export const useKyanStore = create<KyanStoreState>()(
       getSelectedDayPlan: () => {
         const s = get();
         const schedule = s.getFullSchedule();
+        const activeSyl = s.activeSyllabus ?? (syllabusData as unknown as SyllabusDocument);
+        const planStart = activeSyl.profile?.startDate ?? '2026-12-24';
         const found = schedule.days.find((d) => d.date === s.selectedDate);
         if (found) return found;
-        if (s.selectedDate < '2026-12-24') {
+        if (s.selectedDate < planStart) {
           const warmup = buildPreStartWarmupDay(s.selectedDate, schedule.examDate, schedule.milestones);
           const actual = s.actualMinutesByDate[s.selectedDate] ?? {
             math1: 0,
@@ -627,6 +669,123 @@ export const useKyanStore = create<KyanStoreState>()(
           };
         }
         return schedule.days[schedule.days.length - 1];
+      },
+
+      importActiveSyllabus: (syllabus, resetProgress = false) => {
+        const today = getRealTodayIso();
+        const start = syllabus.profile.startDate;
+        const lastStudy = addDays(syllabus.profile.examDate, -1);
+        const nextSelected =
+          today >= start && today <= lastStudy ? today : start;
+
+        set((prev) => ({
+          activeSyllabus: syllabus,
+          selectedDate: nextSelected,
+          planUpdatedAt: new Date().toISOString(),
+          activeSheet: null,
+          ...(resetProgress
+            ? {
+                completedTaskIds: {},
+                skippedTaskIds: {},
+                scheduleOverrides: {},
+                shelvedRanges: [],
+                overloadDates: {},
+                actualMinutesByDate: {}
+              }
+            : { scheduleOverrides: {} }),
+          autoPlanNotice: `已切换计划「${syllabus.planName ?? syllabus.profile.targetUniversity}」（${syllabus.profile.startDate} → ${syllabus.profile.examDate}）`
+        }));
+
+        get().showToast(`已导入计划「${syllabus.planName ?? syllabus.profile.targetUniversity}」并触发双端同步`);
+        void get().pushCloudPlanSnapshot();
+      },
+
+      pushCloudPlanSnapshot: async () => {
+        const s = get();
+        if (!s.supabaseConfig.url || !s.supabaseConfig.anonKey || !s.supabaseConfig.userId) return;
+        set({ syncStatus: 'syncing' });
+        const syl = s.activeSyllabus ?? (syllabusData as unknown as SyllabusDocument);
+        const res = await pushPlanProfileOptimistic(s.supabaseConfig, {
+          plan_id: syl.planId ?? 'custom-plan',
+          plan_name: syl.planName ?? `${syl.profile.targetUniversity} · ${syl.profile.targetSchool}`,
+          target_university: syl.profile.targetUniversity,
+          target_school: syl.profile.targetSchool,
+          start_date: syl.profile.startDate,
+          exam_date: syl.profile.examDate,
+          syllabus_json: syl as unknown as Record<string, unknown>,
+          shelved_ranges: s.shelvedRanges,
+          overload_dates: s.overloadDates,
+          completed_task_ids: s.completedTaskIds,
+          actual_minutes_by_date: s.actualMinutesByDate,
+          mistakes_snapshot: s.mistakes.map((m) => ({
+            ...m,
+            imageDataUrl: null // keep cloud JSON lightweight
+          })),
+          updated_by: 'desktop_win'
+        });
+
+        if (res.synced) {
+          set({
+            syncStatus: 'synced',
+            lastSyncedAt: res.updatedAt ?? new Date().toISOString(),
+            planUpdatedAt: res.updatedAt ?? new Date().toISOString()
+          });
+        } else {
+          set({ syncStatus: 'error' });
+        }
+      },
+
+      pullCloudPlanSnapshot: async (silent = false) => {
+        const s = get();
+        if (!s.supabaseConfig.url || !s.supabaseConfig.anonKey || !s.supabaseConfig.userId) {
+          if (!silent) s.showToast('请先在设置中填写 Supabase 配置或导入配对码以开启双端同步');
+          return;
+        }
+        set({ syncStatus: 'syncing' });
+        const res = await pullPlanProfileOnce(s.supabaseConfig);
+        if (!res.ok) {
+          set({ syncStatus: 'error' });
+          if (!silent) s.showToast(`云端拉取失败：${res.error ?? '请检查网络或 user_plan_profiles 表'}`);
+          return;
+        }
+        if (res.row) {
+          const remoteTs = Date.parse(res.row.updated_at || '');
+          const localTs = Date.parse(s.planUpdatedAt || '');
+          if (!localTs || remoteTs > localTs) {
+            s.applyRemotePlanProfile(res.row);
+            if (!silent) s.showToast(`已从云端拉取最新计划「${res.row.plan_name}」`);
+          } else {
+            await s.pushCloudPlanSnapshot();
+            if (!silent) s.showToast('本地为最新版本，已同步推送至云端供手机端拉取');
+          }
+        } else {
+          // Remote has no snapshot yet -> seed cloud from current desktop plan!
+          await s.pushCloudPlanSnapshot();
+          if (!silent) s.showToast('已将当前完整计划与进度首次推送至云端，手机端可即时同步');
+        }
+      },
+
+      applyRemotePlanProfile: (row) => {
+        const s = get();
+        const incomingSyl = row.syllabus_json as unknown as SyllabusDocument | undefined;
+        const nextMistakes = Array.isArray(row.mistakes_snapshot) && row.mistakes_snapshot.length > 0
+          ? (row.mistakes_snapshot as unknown as MistakeItem[])
+          : s.mistakes;
+
+        set({
+          activeSyllabus: incomingSyl?.profile ? incomingSyl : s.activeSyllabus,
+          shelvedRanges: Array.isArray(row.shelved_ranges) ? row.shelved_ranges : s.shelvedRanges,
+          overloadDates: (row.overload_dates as Record<string, OverloadMode>) ?? s.overloadDates,
+          completedTaskIds: row.completed_task_ids ?? s.completedTaskIds,
+          actualMinutesByDate:
+            (row.actual_minutes_by_date as Record<string, Record<SubjectCode, number>>) ??
+            s.actualMinutesByDate,
+          mistakes: nextMistakes,
+          planUpdatedAt: row.updated_at,
+          lastSyncedAt: new Date().toISOString(),
+          syncStatus: 'synced'
+        });
+        get().showToast(`已实时同步来自手机端的更新（${row.plan_name}）`);
       },
 
       toggleTaskComplete: (task) => {
@@ -657,21 +816,25 @@ export const useKyanStore = create<KyanStoreState>()(
         set({
           completedTaskIds: nextCompleted,
           vocabCheckedDates: nextVocab,
-          actualMinutesByDate: { ...s.actualMinutesByDate, [task.planDate]: dayActual }
+          actualMinutesByDate: { ...s.actualMinutesByDate, [task.planDate]: dayActual },
+          planUpdatedAt: new Date().toISOString()
         });
+        void get().pushCloudPlanSnapshot();
       },
 
       toggleOverloadMode: (date, mode) => {
         const current = get().overloadDates[date] ?? 'normal';
         const nextMode: OverloadMode = mode ?? (current === 'normal' ? 'exam_week' : 'normal');
         set({
-          overloadDates: { ...get().overloadDates, [date]: nextMode }
+          overloadDates: { ...get().overloadDates, [date]: nextMode },
+          planUpdatedAt: new Date().toISOString()
         });
         get().showToast(
           nextMode === 'normal'
             ? `${date} 已恢复标准备考强度`
             : `${date} 已切换为「${nextMode === 'exam_week' ? '期末周' : '满课实验'}」保底降载模式`
         );
+        void get().pushCloudPlanSnapshot();
       },
 
       applyRollover: (fromDate, strategy) => {
@@ -726,9 +889,11 @@ export const useKyanStore = create<KyanStoreState>()(
           shelvedRanges: nextRanges,
           scheduleOverrides: nextOverrides,
           activeSheet: null,
+          planUpdatedAt: new Date().toISOString(),
           autoPlanNotice: `已搁置 ${daysCount} 天（${shelveStartDate} ~ ${shelveEndDate}），全部考纲已从 ${resumeDate} 零欠账重新排程`
         });
         get().showToast(`已搁置 ${daysCount} 天 · 计划将于 ${resumeDate} 自动恢复并重排`);
+        void get().pushCloudPlanSnapshot();
       },
 
       archiveGapAndReflowToday: (gapStartDate, resumeDate) => {
@@ -785,9 +950,11 @@ export const useKyanStore = create<KyanStoreState>()(
           overloadDates: nextOverloads,
           selectedDate: resumeDate,
           activeSheet: null,
+          planUpdatedAt: new Date().toISOString(),
           autoPlanNotice: `已于 ${resumeDate} 提前结束搁置，剩余考纲已无缝重排`
         });
         get().showToast(`已从 ${resumeDate} 提前恢复学习并重排计划`);
+        void get().pushCloudPlanSnapshot();
       },
 
       startFocus: ({ taskId = null, title, subject, minutes, mode = 'standard' }) => {
@@ -997,6 +1164,7 @@ export const useKyanStore = create<KyanStoreState>()(
           imageUrl: null
         });
         s.showToast(`已入库错题队列 · 下次复习：${card.nextReviewDate}（${initialDays} 天后）`);
+        void get().pushCloudPlanSnapshot();
       },
 
       reviewMistakeCard: (cardId, mastery) => {
@@ -1017,6 +1185,7 @@ export const useKyanStore = create<KyanStoreState>()(
         s.showToast(
           `已更新掌握度「${mastery === 'mastered' ? '掌握' : mastery === 'fuzzy' ? '模糊' : '忘记'}」→ 下次复查 ${updated.nextReviewDate}`
         );
+        void get().pushCloudPlanSnapshot();
       },
 
       addThought: (content) => {
@@ -1277,6 +1446,9 @@ export const useKyanStore = create<KyanStoreState>()(
         themeMode: state.themeMode,
         selectedDate: state.selectedDate,
         lastAutoHealedDate: state.lastAutoHealedDate,
+        activeSyllabus: state.activeSyllabus,
+        planUpdatedAt: state.planUpdatedAt,
+        lastSyncedAt: state.lastSyncedAt,
         overloadDates: state.overloadDates,
         shelvedRanges: state.shelvedRanges,
         completedTaskIds: state.completedTaskIds,

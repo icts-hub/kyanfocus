@@ -233,3 +233,81 @@ export function evaluateLowFrictionTrigger(input: {
   headline?: string;
   suggestedMicroAction: string | null;
 };
+
+export interface SyllabusSubjectMeta {
+  name: string;
+  resources?: string[];
+  ringSlot?: string;
+  startDate?: string;
+}
+
+export interface SyllabusDocument {
+  schemaVersion: string;
+  planId?: string;
+  planName?: string;
+  profile: {
+    examYear: number;
+    targetUniversity: string;
+    targetSchool: string;
+    startDate: string;
+    examDate: string;
+    totalStudyDays: number;
+    subjects: Record<SubjectCode, SyllabusSubjectMeta>;
+  };
+  milestones: Array<{ id: string; date: string; title: string; category: string }>;
+  phases: Array<Record<string, unknown>>;
+  units: Array<Record<string, unknown>>;
+}
+
+export interface BuiltinTemplateItem {
+  id: string;
+  name: string;
+  badge: string;
+  description: string;
+  syllabus: SyllabusDocument;
+}
+
+export interface SyllabusImportSummary {
+  planName: string;
+  targetLabel: string;
+  startDate: string;
+  examDate: string;
+  totalStudyDays: number;
+  subjectNames: Record<SubjectCode, string>;
+  unitCount: number;
+  phaseCount: number;
+}
+
+export function buildBuiltinTemplates(xidianDefaultSyllabus: Record<string, unknown>): BuiltinTemplateItem[];
+
+export function validateAndNormalizeSyllabus(
+  raw: Record<string, unknown>
+): { ok: true; syllabus: SyllabusDocument; summary: SyllabusImportSummary } | { ok: false; error: string };
+
+export function parseImportedSyllabus(
+  rawInput: string,
+  defaults?: { planName?: string; targetUniversity?: string; targetSchool?: string; startDate?: string; examDate?: string }
+): { ok: true; syllabus: SyllabusDocument; summary: SyllabusImportSummary } | { ok: false; error: string };
+
+export function exportSyllabusToJson(syllabus: SyllabusDocument): string;
+
+export function buildAiSyllabusGeneratorPrompt(params?: {
+  targetUniversity?: string;
+  targetSchool?: string;
+  startDate?: string;
+  examDate?: string;
+  subjectsHint?: string;
+}): string;
+
+export function encodeSyncPairingCode(payload: {
+  supabaseUrl?: string;
+  supabaseAnonKey?: string;
+  userId?: string;
+  webAiUrl?: string;
+}): string;
+
+export function decodeSyncPairingCode(
+  rawCode: string
+):
+  | { ok: true; config: { supabaseUrl: string; supabaseAnonKey: string; userId: string; webAiUrl: string } }
+  | { ok: false; error: string };

@@ -16,7 +16,12 @@ import {
   checkMathRatioGuardrail,
   scheduleNextMistakeReview,
   parseSpotlightCommand,
-  evaluateLowFrictionTrigger
+  evaluateLowFrictionTrigger,
+  buildBuiltinTemplates,
+  parseImportedSyllabus,
+  exportSyllabusToJson,
+  encodeSyncPairingCode,
+  decodeSyncPairingCode
 } from '../src/index.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -255,4 +260,88 @@ test('Returning after multi-day untouched gap triggers shelve-reflow instead of 
 
   const s2 = parseSpotlightCommand('从今天重排');
   assert.equal(s2.type, 'reflow_from_today');
+});
+
+test('Universal multi-major templates and 3-format plan importer (JSON / Markdown / CSV) generate valid schedules', () => {
+  const templates = buildBuiltinTemplates(syllabus);
+  assert.equal(templates.length, 4);
+  const cs408 = templates.find((t) => t.id === 'cs-408-2028');
+  assert.ok(cs408);
+  const csSchedule = generateFullSchedule(cs408.syllabus, { autoCalendar: true });
+  assert.equal(csSchedule.totalStudyDays, 361);
+  assert.ok(csSchedule.days[0].tasks.some((t) => t.title.includes('数据结构')));
+
+  // Fenced AI JSON import (minimal schema -> auto-builds 4 proportional phases)
+  const aiFenced = [
+    '这里是 AI 为你生成的计划：',
+    '```json',
+    JSON.stringify({
+      planName: '浙大计算机 408 200天冲刺',
+      profile: {
+        targetUniversity: '浙江大学',
+        targetSchool: '计算机科学与技术学院',
+        startDate: '2027-06-03',
+        examDate: '2027-12-20',
+        subjects: {
+          math1: { name: '数学一' },
+          mech841: { name: '408 计算机综合' },
+          english1: { name: '英语一' },
+          politics: { name: '政治', startDate: '2027-09-01' }
+        }
+      },
+      units: [
+        { phase: 'foundation', subject: '408 计算机综合', chapter: '数据结构', title: '王道线性表与树', sessions: 12, estimatedMinutes: 90 }
+      ]
+    }),
+    '```'
+  ].join('\n');
+
+  const jsonRes = parseImportedSyllabus(aiFenced);
+  assert.equal(jsonRes.ok, true);
+  assert.equal(jsonRes.summary.totalStudyDays, 200);
+  assert.equal(jsonRes.summary.subjectNames.mech841, '408 计算机综合');
+  const customSched = generateFullSchedule(jsonRes.syllabus, { autoCalendar: true });
+  assert.equal(customSched.totalStudyDays, 200);
+  assert.ok(exportSyllabusToJson(jsonRes.syllabus).includes('浙江大学'));
+
+  // Markdown outline import
+  const mdInput = [
+    '# 目标：哈尔滨工业大学 航天学院 | 起始日期：2027-03-01 | 考试日期：2027-12-20',
+    '- 科目1：数学一',
+    '- 科目2：801 自动控制原理',
+    '- 科目3：英语一',
+    '- 科目4：思想政治理论（2027-08-25启动）',
+    '## 基础期',
+    '- [801 自动控制原理] 根轨迹与频域分析：画伯德图与奈奎斯特判据 | 胡寿松《自动控制原理》 | 15次 | 90分钟',
+    '- [数学一] 高数基础：微分中值定理 | 核心讲义 | 10次 | 150分钟'
+  ].join('\n');
+
+  const mdRes = parseImportedSyllabus(mdInput);
+  assert.equal(mdRes.ok, true);
+  assert.equal(mdRes.summary.subjectNames.mech841, '801 自动控制原理');
+  const mdSched = generateFullSchedule(mdRes.syllabus);
+  assert.equal(mdSched.days[0].date, '2027-03-01');
+  assert.ok(mdSched.days[0].tasks.some((t) => t.title.includes('根轨迹与频域分析')));
+
+  // CSV import
+  const csvInput = [
+    '阶段,科目,章节,任务,教材,次数,分钟',
+    '基础期,专业课,第1章 电路模型,基尔霍夫定律例题精刷,邱关源《电路》,8,75'
+  ].join('\n');
+  const csvRes = parseImportedSyllabus(csvInput);
+  assert.equal(csvRes.ok, true);
+  assert.ok(csvRes.syllabus.units.some((u) => u.chapter === '第1章 电路模型'));
+
+  // Cross-device pairing code round-trip
+  const code = encodeSyncPairingCode({
+    supabaseUrl: 'https://demo.supabase.co',
+    supabaseAnonKey: 'anon-key-123',
+    userId: 'user-uuid-456',
+    webAiUrl: 'https://gemini.google.com/app'
+  });
+  assert.ok(code.startsWith('KYANPAIR1:'));
+  const decoded = decodeSyncPairingCode(code);
+  assert.equal(decoded.ok, true);
+  assert.equal(decoded.config.supabaseUrl, 'https://demo.supabase.co');
+  assert.equal(decoded.config.userId, 'user-uuid-456');
 });

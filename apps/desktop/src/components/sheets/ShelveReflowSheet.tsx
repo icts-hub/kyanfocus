@@ -1,6 +1,5 @@
 import { useMemo, useState } from 'react';
 import { motion } from 'framer-motion';
-import syllabusData from '@syllabus';
 import { addDays, diffDays, previewShelveReflow } from '@scheduler';
 import { useKyanStore, computeDashboardMetrics } from '../../store/useKyanStore';
 import { BottomSheet } from './BottomSheet';
@@ -15,6 +14,7 @@ export function ShelveReflowSheet() {
     activeSheet,
     closeSheet,
     selectedDate,
+    activeSyllabus,
     shelvedRanges,
     overloadDates,
     mistakes,
@@ -38,7 +38,7 @@ export function ShelveReflowSheet() {
     diffDays(selectedDate, resumeDate) >= 1 ? resumeDate : addDays(selectedDate, 7);
 
   const preview = useMemo(() => {
-    return previewShelveReflow(syllabusData, {
+    return previewShelveReflow(activeSyllabus as unknown as Record<string, unknown>, {
       shelveStartDate: selectedDate,
       resumeDate: effectiveResumeDate,
       existingShelvedRanges: shelvedRanges,
@@ -47,7 +47,7 @@ export function ShelveReflowSheet() {
       autoCalendar: true,
       reason
     });
-  }, [selectedDate, effectiveResumeDate, shelvedRanges, overloadDates, mistakes, reason]);
+  }, [activeSyllabus, selectedDate, effectiveResumeDate, shelvedRanges, overloadDates, mistakes, reason]);
 
   const effectiveGapStart = shelvedGap.hasGap
     ? shelvedGap.gapStartDate!

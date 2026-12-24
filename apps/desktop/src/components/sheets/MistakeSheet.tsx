@@ -8,8 +8,9 @@ import { IOS_SPRING, TAP_FEEDBACK } from '../../lib/motion';
 const ERROR_TAG_PRESETS = ['前提条件遗漏', '计算失误', '虚约束漏判', '概念混淆', '思路卡壳'];
 
 export function MistakeSheet() {
-  const { activeSheet, closeSheet, draftMistakeImage, draftMistakePrefill, addMistakeCard } =
+  const { activeSheet, closeSheet, draftMistakeImage, draftMistakePrefill, addMistakeCard, getSubjectNames } =
     useKyanStore();
+  const subjectNames = getSubjectNames();
   const open = activeSheet === 'mistake';
 
   const [subject, setSubject] = useState<SubjectCode>('math1');
@@ -67,17 +68,17 @@ export function MistakeSheet() {
         >
           {(
             [
-              ['math1', '数学一'],
-              ['mech841', '841 机原'],
-              ['english1', '英语一'],
-              ['politics', '政治']
+              ['math1', subjectNames.math1],
+              ['mech841', subjectNames.mech841],
+              ['english1', subjectNames.english1],
+              ['politics', subjectNames.politics]
             ] as Array<[SubjectCode, string]>
           ).map(([code, label]) => (
             <button
               key={code}
               type="button"
               onClick={() => setSubject(code)}
-              className="rounded-[8px] py-1.5 text-[12px]"
+              className="truncate rounded-[8px] px-1 py-1.5 text-[12px]"
               style={{
                 background: subject === code ? 'var(--kf-bg-card)' : 'transparent',
                 color: subject === code ? 'var(--kf-text-primary)' : 'var(--kf-text-secondary)',

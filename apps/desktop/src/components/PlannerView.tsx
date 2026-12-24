@@ -1,31 +1,38 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { motion } from 'framer-motion';
+import { FolderInput } from 'lucide-react';
 import { useKyanStore } from '../store/useKyanStore';
 import { IOS_SPRING, TAP_FEEDBACK } from '../lib/motion';
-
-const MONTHS = [
-  '2026-12',
-  '2027-01',
-  '2027-02',
-  '2027-03',
-  '2027-04',
-  '2027-05',
-  '2027-06',
-  '2027-07',
-  '2027-08',
-  '2027-09',
-  '2027-10',
-  '2027-11',
-  '2027-12'
-];
 
 export function PlannerView() {
   const store = useKyanStore();
   const schedule = store.getFullSchedule();
-  const initialMonth = MONTHS.includes(store.selectedDate.slice(0, 7))
+  const planName = store.activeSyllabus?.planName || store.activeSyllabus?.profile?.targetUniversity || '自定义备考计划';
+
+  // Dynamically extract every YYYY-MM covered by the active imported or built-in plan
+  const months = useMemo(() => {
+    const seen = new Set<string>();
+    const list: string[] = [];
+    for (const d of schedule.days) {
+      const ym = d.date.slice(0, 7);
+      if (!seen.has(ym)) {
+        seen.add(ym);
+        list.push(ym);
+      }
+    }
+    return list;
+  }, [schedule.days]);
+
+  const defaultMonth = months.includes(store.selectedDate.slice(0, 7))
     ? store.selectedDate.slice(0, 7)
-    : '2026-12';
-  const [activeMonth, setActiveMonth] = useState<string>(initialMonth);
+    : months[0] ?? '2026-12';
+  const [activeMonth, setActiveMonth] = useState<string>(defaultMonth);
+
+  useEffect(() => {
+    if (!months.includes(activeMonth) && months.length > 0) {
+      setActiveMonth(defaultMonth);
+    }
+  }, [months, activeMonth, defaultMonth]);
 
   const monthDays = useMemo(
     () => schedule.days.filter((d) => d.date.startsWith(activeMonth)),
@@ -35,19 +42,33 @@ export function PlannerView() {
   return (
     <div className="kf-scroll flex h-full flex-1 flex-col gap-5 px-11 pb-10 pt-14">
       <header className="flex items-center justify-between gap-4">
-        <div>
+        <div className="min-w-0">
           <h1
             className="font-bold tracking-[-0.025em]"
             style={{ fontSize: 30, lineHeight: '36px', color: 'var(--kf-text-primary)' }}
           >
-            361 天自动规划
+            {schedule.totalStudyDays} 天自动规划
           </h1>
-          <p className="mt-1 text-[13px]" style={{ color: 'var(--kf-text-secondary)' }}>
-            系统已按日期全自动编排（含周末加练、周日晚复盘、大三期末周自动降载与寒暑假强化窗）
+          <p className="mt-1 truncate text-[13px]" style={{ color: 'var(--kf-text-secondary)' }}>
+            当前方案：{planName} · 系统按日期全自动编排（支持导入任意院校/专业计划并双端同步）
           </p>
         </div>
 
         <div className="flex shrink-0 items-center gap-2">
+          <motion.button
+            type="button"
+            whileTap={TAP_FEEDBACK}
+            transition={IOS_SPRING}
+            onClick={() => store.openSheet('planImport')}
+            className="flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-[12px] font-medium"
+            style={{
+              background: 'rgba(0, 122, 255, 0.11)',
+              color: 'var(--kf-accent-blue)'
+            }}
+          >
+            <FolderInput className="h-3.5 w-3.5" />
+            <span>导入 / 切换计划</span>
+          </motion.button>
           <motion.button
             type="button"
             whileTap={TAP_FEEDBACK}
@@ -74,11 +95,11 @@ export function PlannerView() {
         </div>
       </header>
 
-      {/* All 13 Months Strip (2026-12 -> 2027-12) */}
+      {/* Dynamic Months Strip covering exact imported span */}
       <div className="flex flex-wrap gap-1.5">
-        {MONTHS.map((m) => {
+        {months.map((m) => {
           const active = activeMonth === m;
-          const label = m === '2026-12' ? '26.12' : `${m.slice(2, 4)}.${m.slice(5, 7)}`;
+          const label = `${m.slice(2, 4)}.${m.slice(5, 7)}`;
           return (
             <button
               key={m}

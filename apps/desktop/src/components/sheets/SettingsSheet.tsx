@@ -64,6 +64,9 @@ export function SettingsSheet() {
       const res = await testSupabaseConnection({ url, anonKey, userId });
       setTesting(false);
       showToast(res.message);
+      if (res.ok && userId.trim()) {
+        void useKyanStore.getState().pullCloudPlanSnapshot(true);
+      }
     } else {
       showToast('全部偏好、高权限监督规则与桥接配置已保存');
     }

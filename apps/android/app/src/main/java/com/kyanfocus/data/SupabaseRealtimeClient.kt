@@ -26,12 +26,14 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
- * Pure OkHttp Supabase Realtime WebSocket + REST client (Zero paid SDK, ¥0 Supabase Free Tier).
- * Subscribes to `public:focus_sessions` Postgres Changes so starting focus on Windows PC
- * locks this Android phone in <1 second!
+ * Pure OkHttp Supabase Realtime WebSocket + REST client (¥0 Supabase Free Tier):
+ * 1. Subscribes to `public:focus_sessions` -> PC start locks phone in <1s!
+ * 2. Subscribes to `public:user_plan_profiles` -> PC <-> Android real-time bidirectional plan,
+ *    custom subjects, task completion, shelved ranges, 3-ring progress & mistake sync!
  */
 class SupabaseRealtimeClient(
-    private val onRemoteFocusLockChanged: (locked: Boolean, subject: SubjectCode, minutes: Int, sessionId: String?) -> Unit
+    private val onRemoteFocusLockChanged: (locked: Boolean, subject: SubjectCode, minutes: Int, sessionId: String?) -> Unit,
+    private val onRemotePlanProfileChanged: (row: JSONObject) -> Unit = {}
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val http = OkHttpClient.Builder()
@@ -65,14 +67,16 @@ class SupabaseRealtimeClient(
             .replace("http://", "ws://")
         val wsUrl = "$wsBase/realtime/v1/websocket?apikey=${settings.supabaseAnonKey.trim()}&vsn=1.0.0"
 
-        _connectionState.value = "正在连接 Supabase Realtime…"
+        _connectionState.value = "正在连接双端同步通道…"
         val req = Request.Builder().url(wsUrl).build()
 
         webSocket = http.newWebSocket(req, object : WebSocketListener() {
             override fun onOpen(ws: WebSocket, response: Response) {
-                _connectionState.value = "Realtime 已连接 · 秒级联动待命"
-                joinFocusSessionsChannel(ws, settings)
+                _connectionState.value = "双端 Realtime 已连接 · 计划与锁机秒级同步"
+                joinTableChannel(ws, "focus_sessions", settings)
+                joinTableChannel(ws, "user_plan_profiles", settings)
                 startHeartbeat(ws)
+                pullPlanProfileAsync(settings)
             }
 
             override fun onMessage(ws: WebSocket, text: String) {
@@ -100,11 +104,11 @@ class SupabaseRealtimeClient(
         }
     }
 
-    private fun joinFocusSessionsChannel(ws: WebSocket, settings: SyncSettings) {
+    private fun joinTableChannel(ws: WebSocket, table: String, settings: SyncSettings) {
         val pgChange = JSONObject().apply {
             put("event", "*")
             put("schema", "public")
-            put("table", "focus_sessions")
+            put("table", table)
             if (settings.userId.isNotBlank()) {
                 put("filter", "user_id=eq.${settings.userId.trim()}")
             }
@@ -116,7 +120,7 @@ class SupabaseRealtimeClient(
             })
         }
         val frame = JSONObject().apply {
-            put("topic", "realtime:public:focus_sessions")
+            put("topic", "realtime:public:$table")
             put("event", "phx_join")
             put("payload", payload)
             put("ref", refSeq.getAndIncrement().toString())
@@ -154,26 +158,80 @@ class SupabaseRealtimeClient(
         runCatching {
             val json = JSONObject(raw)
             if (json.optString("event") != "postgres_changes") return
+            val topic = json.optString("topic", "")
             val data = json.optJSONObject("payload")?.optJSONObject("data") ?: return
             val record = data.optJSONObject("record") ?: return
 
-            val status = record.optString("status", "")
-            val lockPhone = record.optBoolean("lock_phone", false)
-            val deviceOrigin = record.optString("device_origin", "desktop_win")
-            val subject = SubjectCode.fromCode(record.optString("subject", "math1"))
-            val plannedMinutes = record.optInt("planned_minutes", 50).coerceIn(5, 240)
-            val sessionId = record.optString("id", "").ifBlank { null }
+            if (topic.contains("user_plan_profiles")) {
+                if (record.optString("updated_by") != "android") {
+                    onRemotePlanProfileChanged(record)
+                }
+                return
+            }
 
-            if (deviceOrigin == "desktop_win") {
-                val shouldLock = status == "active" && lockPhone
-                onRemoteFocusLockChanged(shouldLock, subject, plannedMinutes, sessionId)
+            if (topic.contains("focus_sessions")) {
+                val status = record.optString("status", "")
+                val lockPhone = record.optBoolean("lock_phone", false)
+                val deviceOrigin = record.optString("device_origin", "desktop_win")
+                val subject = SubjectCode.fromCode(record.optString("subject", "math1"))
+                val plannedMinutes = record.optInt("planned_minutes", 50).coerceIn(5, 240)
+                val sessionId = record.optString("id", "").ifBlank { null }
+
+                if (deviceOrigin == "desktop_win") {
+                    val shouldLock = status == "active" && lockPhone
+                    onRemoteFocusLockChanged(shouldLock, subject, plannedMinutes, sessionId)
+                }
             }
         }
     }
 
-    /**
-     * Push Android forced-abandonment or accessibility escape attempt into Supabase `violation_logs`.
-     */
+    fun pushPlanProfileAsync(settings: SyncSettings, payload: JSONObject) {
+        if (settings.supabaseUrl.isBlank() || settings.supabaseAnonKey.isBlank() || settings.userId.isBlank()) {
+            return
+        }
+        scope.launch {
+            runCatching {
+                val endpoint = "${settings.supabaseUrl.trim().trimEnd('/')}/rest/v1/user_plan_profiles?on_conflict=user_id"
+                val req = Request.Builder()
+                    .url(endpoint)
+                    .addHeader("apikey", settings.supabaseAnonKey.trim())
+                    .addHeader("Authorization", "Bearer ${settings.supabaseAnonKey.trim()}")
+                    .addHeader("Content-Type", "application/json")
+                    .addHeader("Prefer", "resolution=merge-duplicates")
+                    .post(payload.toString().toRequestBody("application/json".toMediaType()))
+                    .build()
+                http.newCall(req).execute().close()
+            }
+        }
+    }
+
+    fun pullPlanProfileAsync(settings: SyncSettings, onFinished: ((Boolean) -> Unit)? = null) {
+        if (settings.supabaseUrl.isBlank() || settings.supabaseAnonKey.isBlank() || settings.userId.isBlank()) {
+            onFinished?.invoke(false)
+            return
+        }
+        scope.launch {
+            val ok = runCatching {
+                val endpoint =
+                    "${settings.supabaseUrl.trim().trimEnd('/')}/rest/v1/user_plan_profiles?user_id=eq.${settings.userId.trim()}&select=*"
+                val req = Request.Builder()
+                    .url(endpoint)
+                    .addHeader("apikey", settings.supabaseAnonKey.trim())
+                    .addHeader("Authorization", "Bearer ${settings.supabaseAnonKey.trim()}")
+                    .get()
+                    .build()
+                http.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) return@use false
+                    val arr = JSONArray(resp.body?.string().orEmpty())
+                    val row = arr.optJSONObject(0) ?: return@use false
+                    onRemotePlanProfileChanged(row)
+                    true
+                }
+            }.getOrDefault(false)
+            onFinished?.invoke(ok)
+        }
+    }
+
     fun pushViolationLogAsync(
         settings: SyncSettings,
         violationType: String,

@@ -68,9 +68,10 @@ class KyanFocusWidgetProvider : AppWidgetProvider() {
             R.id.widget_rings_image,
             renderThreeRingsBitmap(outerMath, middleMech, innerEng)
         )
+        val activePlan = repo.activePlan.value
         views.setTextViewText(
             R.id.widget_countdown_label,
-            "距初试 ${KaoyanCalendar.daysUntilExam()} 天"
+            "距初试 ${KaoyanCalendar.daysUntilExam(examDateIso = activePlan.examDate)} 天"
         )
 
         // Tap left rings area -> open main app
@@ -102,7 +103,7 @@ class KyanFocusWidgetProvider : AppWidgetProvider() {
             }
             views.setTextViewText(
                 R.id.widget_card_badge,
-                "${card.subject.displayName} · 速刷 ${idx + 1}/${duePool.size}"
+                "${activePlan.subjectName(card.subject)} · 速刷 ${idx + 1}/${duePool.size}"
             )
             views.setTextViewText(R.id.widget_card_title, loc)
             views.setTextViewText(R.id.widget_card_insight, card.coreInsight)

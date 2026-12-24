@@ -3,9 +3,14 @@ package com.kyanfocus
 import com.kyanfocus.domain.KaoyanCalendar
 import com.kyanfocus.domain.MasteryLevel
 import com.kyanfocus.domain.MistakeCard
+import com.kyanfocus.domain.PlanImportResult
+import com.kyanfocus.domain.PlanImporter
 import com.kyanfocus.domain.SubjectCode
+import com.kyanfocus.domain.SyncSettings
 import com.kyanfocus.ota.AndroidOtaUpdater
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.LocalDate
 
@@ -72,5 +77,39 @@ class KaoyanCalendarTest {
             "https://ghfast.top/$raw",
             AndroidOtaUpdater.applyMirrorPrefix(raw, "https://ghfast.top/")
         )
+    }
+
+    @Test
+    fun universalPlanImporterAndPairingCodeWorkCrossDevice() {
+        val md = """
+            # 目标：浙江大学 计算机学院 | 起始日期：2027-03-01 | 考试日期：2027-12-20
+            - 科目1：数学一
+            - 科目2：408 计算机综合
+            - 科目3：英语一
+            ## 基础期
+            - [408 计算机综合] 数据结构：树与二叉树 | 王道408 | 90分钟
+            - [数学一] 高数基础：极限与连续 | 核心讲义 | 150分钟
+        """.trimIndent()
+
+        val mdRes = PlanImporter.parseImportedPlan(md)
+        assertTrue(mdRes is PlanImportResult.Success)
+        val ok = mdRes as PlanImportResult.Success
+        assertEquals("浙江大学", ok.profile.targetUniversity)
+        assertEquals("408 计算机综合", ok.profile.mech841Name)
+        assertEquals(2, ok.tasks.size)
+
+        val code = PlanImporter.encodePairingCode(
+            SyncSettings(
+                supabaseUrl = "https://demo.supabase.co",
+                supabaseAnonKey = "anon-key",
+                userId = "uid-123",
+                webAiUrl = "https://gemini.google.com/app"
+            )
+        )
+        assertTrue(code.startsWith("KYANPAIR1:"))
+        val decoded = PlanImporter.decodePairingCode(code)
+        assertNotNull(decoded)
+        assertEquals("https://demo.supabase.co", decoded?.supabaseUrl)
+        assertEquals("uid-123", decoded?.userId)
     }
 }

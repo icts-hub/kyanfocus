@@ -138,6 +138,92 @@ export async function pushViolationLogOptimistic(
   return { synced: true };
 }
 
+export interface RemotePlanProfileRow {
+  user_id: string;
+  plan_id: string;
+  plan_name: string;
+  target_university: string;
+  target_school: string;
+  start_date: string;
+  exam_date: string;
+  syllabus_json: Record<string, unknown>;
+  shelved_ranges: Array<{ start: string; end: string; reason?: string }>;
+  overload_dates: Record<string, string>;
+  completed_task_ids: Record<string, boolean>;
+  actual_minutes_by_date: Record<string, Record<string, number>>;
+  mistakes_snapshot: Array<Record<string, unknown>>;
+  updated_by: 'desktop_win' | 'android';
+  updated_at: string;
+}
+
+export async function pushPlanProfileOptimistic(
+  config: SupabaseConfig | null,
+  payload: Omit<RemotePlanProfileRow, 'user_id' | 'updated_at'>
+): Promise<{ synced: boolean; updatedAt?: string; error?: string }> {
+  const client = getSupabaseClient(config);
+  if (!client || !config?.userId) return { synced: false };
+
+  const nowIso = new Date().toISOString();
+  const { error } = await client.from('user_plan_profiles').upsert(
+    {
+      user_id: config.userId,
+      ...payload,
+      updated_at: nowIso
+    },
+    { onConflict: 'user_id' }
+  );
+
+  if (error) return { synced: false, error: error.message };
+  return { synced: true, updatedAt: nowIso };
+}
+
+export async function pullPlanProfileOnce(
+  config: SupabaseConfig | null
+): Promise<{ ok: boolean; row?: RemotePlanProfileRow | null; error?: string }> {
+  const client = getSupabaseClient(config);
+  if (!client || !config?.userId) return { ok: false };
+
+  const { data, error } = await client
+    .from('user_plan_profiles')
+    .select('*')
+    .eq('user_id', config.userId)
+    .maybeSingle();
+
+  if (error) return { ok: false, error: error.message };
+  return { ok: true, row: (data as RemotePlanProfileRow | null) ?? null };
+}
+
+export function subscribePlanProfileRealtime(
+  config: SupabaseConfig | null,
+  onRemoteUpdate: (row: RemotePlanProfileRow) => void
+): () => void {
+  const client = getSupabaseClient(config);
+  if (!client || !config?.userId) return () => {};
+
+  const channel = client
+    .channel(`kyan-plan-sync-${config.userId}`)
+    .on(
+      'postgres_changes',
+      {
+        event: '*',
+        schema: 'public',
+        table: 'user_plan_profiles',
+        filter: `user_id=eq.${config.userId}`
+      },
+      (payload) => {
+        const rec = payload.new as RemotePlanProfileRow | undefined;
+        if (rec && rec.updated_by !== 'desktop_win') {
+          onRemoteUpdate(rec);
+        }
+      }
+    )
+    .subscribe();
+
+  return () => {
+    void client.removeChannel(channel);
+  };
+}
+
 export async function testSupabaseConnection(config: SupabaseConfig): Promise<{ ok: boolean; message: string }> {
   const client = getSupabaseClient(config);
   if (!client) return { ok: false, message: '请填写完整的 Supabase Project URL 与 Anon Key' };

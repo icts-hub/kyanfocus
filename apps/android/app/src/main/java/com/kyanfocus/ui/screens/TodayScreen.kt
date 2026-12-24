@@ -54,19 +54,21 @@ import java.time.format.DateTimeFormatter
 fun TodayScreen(
     repository: KyanRepository,
     realtimeStatus: String,
-    onJumpToMistakes: () -> Unit
+    onJumpToMistakes: () -> Unit,
+    onOpenPlanImport: () -> Unit
 ) {
     val colors = LocalKyanColors.current
     val context = LocalContext.current
+    val activePlan by repository.activePlan.collectAsState()
     val tasks by repository.tasks.collectAsState()
     val mistakes by repository.mistakes.collectAsState()
     val settings by repository.settings.collectAsState()
     val (outerMath, middleMech, innerEng) = repository.ringProgress.collectAsState().value
 
     val today = LocalDate.now()
-    val daysLeft = KaoyanCalendar.daysUntilExam(today)
-    val phaseName = KaoyanCalendar.currentPhaseName(today)
-    val dayIndex = KaoyanCalendar.studyDayIndex(today)
+    val daysLeft = KaoyanCalendar.daysUntilExam(today, activePlan.examDate)
+    val phaseName = KaoyanCalendar.currentPhaseName(today, activePlan.startDate, activePlan.examDate)
+    val dayIndex = KaoyanCalendar.studyDayIndex(today, activePlan.startDate, activePlan.examDate)
     val isShelved = repository.isCurrentlyShelved(today)
     val dueMistakes = mistakes.filter { it.nextReviewDate <= today.toString() }
 
@@ -99,7 +101,7 @@ fun TodayScreen(
 
                 Column(horizontalAlignment = Alignment.End) {
                     Text(
-                        text = "距 2027.12.20 初试",
+                        text = "距 ${activePlan.examDate.replace("-", ".")} 初试",
                         fontSize = 11.sp,
                         color = colors.textTertiary
                     )
@@ -129,26 +131,41 @@ fun TodayScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "西电机电 · $realtimeStatus",
+                    text = "${activePlan.targetUniversity} · $realtimeStatus",
                     fontSize = 12.sp,
                     color = colors.accentBlue,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
                 )
-                Text(
-                    text = if (isShelved) "休战中" else "搁置 7 天",
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = colors.accentBlue,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(999.dp))
-                        .clickable {
-                            KyanHaptics.click(context)
-                            if (isShelved) repository.resumeEarlyToday() else repository.shelveForDays(7)
-                        }
-                        .padding(horizontal = 8.dp, vertical = 2.dp)
-                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "导入计划",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = colors.accentBlue,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .clickable {
+                                KyanHaptics.click(context)
+                                onOpenPlanImport()
+                            }
+                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                    )
+                    Text(
+                        text = if (isShelved) "休战中" else "搁置 7 天",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = colors.accentBlue,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .clickable {
+                                KyanHaptics.click(context)
+                                if (isShelved) repository.resumeEarlyToday() else repository.shelveForDays(7)
+                            }
+                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                    )
+                }
             }
         }
 
@@ -202,9 +219,9 @@ fun TodayScreen(
                             modifier = Modifier.weight(1f),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            RingMetricRow("数学一", "${(outerMath * 100).toInt()}%", colors.ringOuter)
-                            RingMetricRow("841 机械原理", "${(middleMech * 100).toInt()}%", colors.ringMiddle)
-                            RingMetricRow("英语一", "${(innerEng * 100).toInt()}%", colors.ringInner)
+                            RingMetricRow(activePlan.math1Name, "${(outerMath * 100).toInt()}%", colors.ringOuter)
+                            RingMetricRow(activePlan.mech841Name, "${(middleMech * 100).toInt()}%", colors.ringMiddle)
+                            RingMetricRow(activePlan.english1Name, "${(innerEng * 100).toInt()}%", colors.ringInner)
                         }
                     }
                 }

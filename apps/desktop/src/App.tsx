@@ -1,6 +1,7 @@
 import { useEffect, useMemo } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useKyanStore, computeDashboardMetrics } from './store/useKyanStore';
+import { subscribePlanProfileRealtime } from './lib/supabase';
 import {
   isTauriRuntime,
   listenAltF4BlockedEvent,
@@ -24,6 +25,7 @@ import { ThoughtDumpSheet } from './components/sheets/ThoughtDumpSheet';
 import { MicroStartSheet } from './components/sheets/MicroStartSheet';
 import { RolloverSheet } from './components/sheets/RolloverSheet';
 import { ShelveReflowSheet } from './components/sheets/ShelveReflowSheet';
+import { PlanImportSheet } from './components/sheets/PlanImportSheet';
 import { SettingsSheet } from './components/sheets/SettingsSheet';
 import { UpdateSheet } from './components/sheets/UpdateSheet';
 import { IOS_SPRING } from './lib/motion';
@@ -52,6 +54,9 @@ export function App() {
     openSnipCapture,
     switchAiRelayToPrompt,
     checkOtaUpdate,
+    supabaseConfig,
+    pullCloudPlanSnapshot,
+    applyRemotePlanProfile,
     showToast,
     spotlightOpen,
     toastMessage
@@ -69,6 +74,22 @@ export function App() {
     }, 60_000);
     return () => window.clearInterval(midnightWatch);
   }, [syncToTodayAndAutoHeal, checkOtaUpdate]);
+
+  // Bidirectional Cross-Device Plan & Progress Sync (Windows <-> Android via Supabase Realtime)
+  useEffect(() => {
+    if (!supabaseConfig.url || !supabaseConfig.anonKey || !supabaseConfig.userId) return;
+    void pullCloudPlanSnapshot(true);
+    const unsubscribe = subscribePlanProfileRealtime(supabaseConfig, (row) => {
+      applyRemotePlanProfile(row);
+    });
+    return () => unsubscribe();
+  }, [
+    supabaseConfig.url,
+    supabaseConfig.anonKey,
+    supabaseConfig.userId,
+    pullCloudPlanSnapshot,
+    applyRemotePlanProfile
+  ]);
 
   // Sync HTML data-theme & diurnal attributes + Windows 11 native Mica/Acrylic vibrancy
   useEffect(() => {
@@ -190,6 +211,7 @@ export function App() {
       <MicroStartSheet />
       <RolloverSheet />
       <ShelveReflowSheet />
+      <PlanImportSheet />
       <SettingsSheet />
       <UpdateSheet />
 

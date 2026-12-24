@@ -39,6 +39,7 @@ import com.kyanfocus.ui.screens.MistakesAiScreen
 import com.kyanfocus.ui.screens.SupervisionSettingsScreen
 import com.kyanfocus.ui.screens.TodayScreen
 import com.kyanfocus.ui.sheets.OtaUpdateSheet
+import com.kyanfocus.ui.sheets.PlanImportSheet
 import com.kyanfocus.ui.theme.KyanFocusTheme
 import com.kyanfocus.ui.theme.LocalKyanColors
 
@@ -63,6 +64,7 @@ fun KyanFocusApp(
         val context = LocalContext.current
         var selectedTab by remember { mutableIntStateOf(0) }
         var showOtaSheet by remember { mutableStateOf(false) }
+        var showPlanImportSheet by remember { mutableStateOf(false) }
         var pendingOtaManifest by remember { mutableStateOf<OtaManifest?>(null) }
 
         // If user shared a question screenshot from Gallery/WeChat, jump straight to Mistakes & AI Bridge!
@@ -130,7 +132,8 @@ fun KyanFocusApp(
                     0 -> TodayScreen(
                         repository = repository,
                         realtimeStatus = realtimeStatus,
-                        onJumpToMistakes = { selectedTab = 1 }
+                        onJumpToMistakes = { selectedTab = 1 },
+                        onOpenPlanImport = { showPlanImportSheet = true }
                     )
                     1 -> MistakesAiScreen(
                         repository = repository,
@@ -140,10 +143,18 @@ fun KyanFocusApp(
                     else -> SupervisionSettingsScreen(
                         repository = repository,
                         realtimeClient = realtimeClient,
-                        onOpenOtaSheet = { showOtaSheet = true }
+                        onOpenOtaSheet = { showOtaSheet = true },
+                        onOpenPlanImport = { showPlanImportSheet = true }
                     )
                 }
             }
+        }
+
+        if (showPlanImportSheet) {
+            PlanImportSheet(
+                repository = repository,
+                onDismiss = { showPlanImportSheet = false }
+            )
         }
 
         if (showOtaSheet) {
