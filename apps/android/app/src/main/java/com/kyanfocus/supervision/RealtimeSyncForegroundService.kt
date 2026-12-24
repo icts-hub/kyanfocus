@@ -28,12 +28,19 @@ class RealtimeSyncForegroundService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         startForeground(NOTIFICATION_ID, buildNotification())
         val app = application as KyanFocusApplication
-        app.realtimeClient.connect(app.repository.settings.value)
+        val cfg = app.repository.settings.value
+        if (cfg.isGitHubSyncReady()) {
+            app.gitHubSyncClient.startPolling(cfg)
+        }
+        if (cfg.supabaseUrl.isNotBlank() && cfg.supabaseAnonKey.isNotBlank()) {
+            app.realtimeClient.connect(cfg)
+        }
         return START_STICKY
     }
 
     override fun onDestroy() {
         val app = application as? KyanFocusApplication
+        app?.gitHubSyncClient?.stopPolling()
         app?.realtimeClient?.disconnect()
         super.onDestroy()
     }
@@ -66,7 +73,7 @@ class RealtimeSyncForegroundService : Service() {
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_launcher_foreground)
             .setContentTitle("KyanFocus 跨端专注通道已待命")
-            .setContentText("电脑开启专注后 1 秒内手机自动切入极简时钟锁屏")
+            .setContentText("GitHub 私有仓 ETag 0 消耗监听中 · 电脑开专注手机自动切入锁屏")
             .setOngoing(true)
             .setSilent(true)
             .setContentIntent(pending)

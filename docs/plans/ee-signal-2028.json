@@ -1,0 +1,356 @@
+{
+  "schemaVersion": "1.1.0",
+  "planId": "ee-signal-2028",
+  "planName": "电子信息 / 通信通用（信号与系统）",
+  "profile": {
+    "examYear": 2028,
+    "targetUniversity": "目标院校（可自定义）",
+    "targetSchool": "电子信息与通信学院",
+    "startDate": "2026-12-24",
+    "examDate": "2027-12-20",
+    "totalStudyDays": 361,
+    "subjects": {
+      "math1": {
+        "name": "数学一",
+        "resources": [
+          "高数/线代/概统讲义",
+          "强化习题册",
+          "近15年真题"
+        ],
+        "ringSlot": "outer"
+      },
+      "mech841": {
+        "name": "信号与系统",
+        "resources": [
+          "郑君里/奥本海姆《信号与系统》",
+          "院校历年专业课真题",
+          "变换公式速查表"
+        ],
+        "ringSlot": "middle"
+      },
+      "english1": {
+        "name": "英语一",
+        "resources": [
+          "核心词汇",
+          "长难句",
+          "近15年真题"
+        ],
+        "ringSlot": "inner"
+      },
+      "politics": {
+        "name": "思想政治理论",
+        "startDate": "2027-08-25",
+        "resources": [
+          "强化讲义",
+          "肖1000题",
+          "肖八/肖四"
+        ],
+        "ringSlot": "auxiliary"
+      }
+    }
+  },
+  "milestones": [
+    {
+      "id": "ms-syllabus",
+      "date": "2027-09-15",
+      "title": "2028 考试大纲发布核对",
+      "category": "exam_admin"
+    },
+    {
+      "id": "ms-pre-reg",
+      "date": "2027-09-24",
+      "title": "研招网预报名开启",
+      "category": "exam_admin"
+    },
+    {
+      "id": "ms-formal-reg",
+      "date": "2027-10-08",
+      "title": "研招网正式报名开启",
+      "category": "exam_admin"
+    },
+    {
+      "id": "ms-confirm",
+      "date": "2027-11-01",
+      "title": "报考点网上确认",
+      "category": "exam_admin"
+    },
+    {
+      "id": "ms-admit-card",
+      "date": "2027-12-10",
+      "title": "准考证下载打印",
+      "category": "exam_admin"
+    },
+    {
+      "id": "ms-exam-day",
+      "date": "2027-12-20",
+      "title": "目标院校（可自定义） 电子信息与通信学院 初试日",
+      "category": "exam_day"
+    }
+  ],
+  "phases": [
+    {
+      "code": "foundation",
+      "name": "基础期",
+      "startDate": "2026-12-24",
+      "endDate": "2027-06-29",
+      "mathRatioMin": 0.4,
+      "dailyTargetMinutes": {
+        "math1": 150,
+        "mech841": 60,
+        "english1": 60,
+        "politics": 0
+      },
+      "dailyFlexibleMinutes": 30,
+      "deLoadBaseline": {
+        "math1": 40,
+        "mech841": 20,
+        "english1": 30,
+        "politics": 0
+      }
+    },
+    {
+      "code": "intensive",
+      "name": "强化期",
+      "startDate": "2027-06-30",
+      "endDate": "2027-10-01",
+      "mathRatioMin": 0.4,
+      "dailyTargetMinutes": {
+        "math1": 240,
+        "mech841": 120,
+        "english1": 75,
+        "politics": 45
+      },
+      "politicsStartDate": "2027-08-25",
+      "dailyFlexibleMinutes": 40,
+      "deLoadBaseline": {
+        "math1": 80,
+        "mech841": 45,
+        "english1": 35,
+        "politics": 20
+      }
+    },
+    {
+      "code": "past_papers",
+      "name": "真题期",
+      "startDate": "2027-10-02",
+      "endDate": "2027-11-28",
+      "mathRatioMin": 0.35,
+      "dailyTargetMinutes": {
+        "math1": 210,
+        "mech841": 150,
+        "english1": 90,
+        "politics": 90
+      },
+      "dailyFlexibleMinutes": 30,
+      "deLoadBaseline": {
+        "math1": 80,
+        "mech841": 60,
+        "english1": 40,
+        "politics": 30
+      }
+    },
+    {
+      "code": "sprint",
+      "name": "冲刺期",
+      "startDate": "2027-11-29",
+      "endDate": "2027-12-19",
+      "mathRatioMin": 0.3,
+      "dailyTargetMinutes": {
+        "math1": 180,
+        "mech841": 150,
+        "english1": 90,
+        "politics": 120
+      },
+      "dailyFlexibleMinutes": 30,
+      "deLoadBaseline": {
+        "math1": 90,
+        "mech841": 60,
+        "english1": 45,
+        "politics": 60
+      }
+    }
+  ],
+  "units": [
+    {
+      "key": "ee-m1-f1",
+      "phase": "foundation",
+      "subject": "math1",
+      "tier": "core",
+      "book": "数学一基础讲义",
+      "chapter": "高数/线代/概率论基础全阶段",
+      "title": "听课梳理定义公式 + 2倍基础习题巩固",
+      "sessions": 190,
+      "estimatedMinutes": 150,
+      "recommendedSlot": "08:30-11:00"
+    },
+    {
+      "key": "ee-sig-f1",
+      "phase": "foundation",
+      "subject": "mech841",
+      "tier": "core",
+      "book": "《信号与系统》教材",
+      "chapter": "时域卷积/傅里叶/拉普拉斯/Z变换/系统函数",
+      "title": "精读教材例题 + 手推核心变换性质与课后题",
+      "sessions": 190,
+      "estimatedMinutes": 60,
+      "recommendedSlot": "14:30-15:30"
+    },
+    {
+      "key": "ee-e1-f1",
+      "phase": "foundation",
+      "subject": "english1",
+      "tier": "core",
+      "book": "核心词汇与阅读",
+      "chapter": "每日核心词 + 长难句与早年真题",
+      "title": "核心词循环 60 词 + 精读真题长难句",
+      "sessions": 190,
+      "estimatedMinutes": 60,
+      "recommendedSlot": "19:00-20:00"
+    },
+    {
+      "key": "ee-m1-i1",
+      "phase": "intensive",
+      "subject": "math1",
+      "tier": "core",
+      "book": "数学一强化讲义",
+      "chapter": "重难点专题强化与综合刷题",
+      "title": "专题方法归纳 + 限时综合题训练",
+      "sessions": 95,
+      "estimatedMinutes": 240,
+      "recommendedSlot": "08:00-12:00"
+    },
+    {
+      "key": "ee-sig-i1",
+      "phase": "intensive",
+      "subject": "mech841",
+      "tier": "core",
+      "book": "信号与系统考研辅导",
+      "chapter": "三大变换综合/采样定理/状态方程/滤波器",
+      "title": "专题计算模板总结 + 经典考研真题分类精刷",
+      "sessions": 95,
+      "estimatedMinutes": 120,
+      "recommendedSlot": "14:00-16:00"
+    },
+    {
+      "key": "ee-e1-i1",
+      "phase": "intensive",
+      "subject": "english1",
+      "tier": "core",
+      "book": "英语一近15年真题",
+      "chapter": "阅读精刷 + 新题型翻译",
+      "title": "限时阅读 2 篇 + 干扰项复盘",
+      "sessions": 95,
+      "estimatedMinutes": 75,
+      "recommendedSlot": "16:30-17:45"
+    },
+    {
+      "key": "ee-p-i1",
+      "phase": "intensive",
+      "subject": "politics",
+      "tier": "core",
+      "book": "肖1000题",
+      "chapter": "政治强化课 + 1000题一刷",
+      "title": "倍速精听 + 章节选择题过关",
+      "sessions": 40,
+      "estimatedMinutes": 45,
+      "recommendedSlot": "20:15-21:00"
+    },
+    {
+      "key": "ee-m1-p1",
+      "phase": "past_papers",
+      "subject": "math1",
+      "tier": "core",
+      "book": "数学一历年真题",
+      "chapter": "上午限时全真真题演练",
+      "title": "限时3小时模考 + 逐题复盘订正",
+      "sessions": 62,
+      "estimatedMinutes": 210,
+      "recommendedSlot": "08:30-12:00"
+    },
+    {
+      "key": "ee-sig-p1",
+      "phase": "past_papers",
+      "subject": "mech841",
+      "tier": "core",
+      "book": "目标院校历年真题",
+      "chapter": "下午限时专业课真题 2–3 刷",
+      "title": "整套限时作答 + 高频变换/框图题模板归纳",
+      "sessions": 62,
+      "estimatedMinutes": 150,
+      "recommendedSlot": "14:00-16:30"
+    },
+    {
+      "key": "ee-e1-p1",
+      "phase": "past_papers",
+      "subject": "english1",
+      "tier": "core",
+      "book": "英语一真题与作文",
+      "chapter": "作文模板打磨 + 全真套卷",
+      "title": "大小作文默写 + 留存真题计时演练",
+      "sessions": 62,
+      "estimatedMinutes": 90,
+      "recommendedSlot": "17:00-18:30"
+    },
+    {
+      "key": "ee-p-p1",
+      "phase": "past_papers",
+      "subject": "politics",
+      "tier": "core",
+      "book": "肖八与错题本",
+      "chapter": "肖八选择题与时政热点",
+      "title": "限时一套选择题 + 错题回炉",
+      "sessions": 62,
+      "estimatedMinutes": 90,
+      "recommendedSlot": "19:30-21:00"
+    },
+    {
+      "key": "ee-m1-s1",
+      "phase": "sprint",
+      "subject": "math1",
+      "tier": "core",
+      "book": "冲刺模拟卷",
+      "chapter": "全真模考与高频错题回看",
+      "title": "限时模拟 + 核心结论速览",
+      "sessions": 20,
+      "estimatedMinutes": 180,
+      "recommendedSlot": "08:30-11:30"
+    },
+    {
+      "key": "ee-sig-s1",
+      "phase": "sprint",
+      "subject": "mech841",
+      "tier": "core",
+      "book": "真题错题与变换公式表",
+      "chapter": "考前全真模拟与易错计算复核",
+      "title": "限时模考 + 傅里叶/拉氏/Z变换表默写",
+      "sessions": 20,
+      "estimatedMinutes": 150,
+      "recommendedSlot": "14:00-16:30"
+    },
+    {
+      "key": "ee-e1-s1",
+      "phase": "sprint",
+      "subject": "english1",
+      "tier": "core",
+      "book": "作文模板",
+      "chapter": "大小作文默写 + 阅读保温",
+      "title": "考前全真作文默写 + 1 篇阅读",
+      "sessions": 20,
+      "estimatedMinutes": 90,
+      "recommendedSlot": "17:00-18:30"
+    },
+    {
+      "key": "ee-p-s1",
+      "phase": "sprint",
+      "subject": "politics",
+      "tier": "core",
+      "book": "肖四",
+      "chapter": "肖四大题冲刺背诵",
+      "title": "分析题核心要点分块背诵",
+      "sessions": 20,
+      "estimatedMinutes": 120,
+      "recommendedSlot": "19:00-21:00"
+    }
+  ]
+}
+

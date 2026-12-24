@@ -1,0 +1,395 @@
+{
+  "schemaVersion": "1.1.0",
+  "planId": "cs-408-2028",
+  "planName": "计算机 408 通用考研",
+  "profile": {
+    "examYear": 2028,
+    "targetUniversity": "目标院校（可自定义）",
+    "targetSchool": "计算机学院 · 408",
+    "startDate": "2026-12-24",
+    "examDate": "2027-12-20",
+    "totalStudyDays": 361,
+    "subjects": {
+      "math1": {
+        "name": "数学一",
+        "resources": [
+          "高等数学基础/强化",
+          "线代/概率讲义",
+          "1000题/880题",
+          "近15年真题"
+        ],
+        "ringSlot": "outer"
+      },
+      "mech841": {
+        "name": "408 计算机综合",
+        "resources": [
+          "王道数据结构",
+          "王道计组",
+          "王道操作系统",
+          "王道计算机网络",
+          "408历年真题"
+        ],
+        "ringSlot": "middle"
+      },
+      "english1": {
+        "name": "英语一",
+        "resources": [
+          "核心词汇循环",
+          "长难句精析",
+          "近15年真题阅读与作文"
+        ],
+        "ringSlot": "inner"
+      },
+      "politics": {
+        "name": "思想政治理论",
+        "startDate": "2027-08-25",
+        "resources": [
+          "核心考案",
+          "肖1000题",
+          "肖八/肖四"
+        ],
+        "ringSlot": "auxiliary"
+      }
+    }
+  },
+  "milestones": [
+    {
+      "id": "ms-syllabus",
+      "date": "2027-09-15",
+      "title": "2028 考试大纲发布核对",
+      "category": "exam_admin"
+    },
+    {
+      "id": "ms-pre-reg",
+      "date": "2027-09-24",
+      "title": "研招网预报名开启",
+      "category": "exam_admin"
+    },
+    {
+      "id": "ms-formal-reg",
+      "date": "2027-10-08",
+      "title": "研招网正式报名开启",
+      "category": "exam_admin"
+    },
+    {
+      "id": "ms-confirm",
+      "date": "2027-11-01",
+      "title": "报考点网上确认",
+      "category": "exam_admin"
+    },
+    {
+      "id": "ms-admit-card",
+      "date": "2027-12-10",
+      "title": "准考证下载打印",
+      "category": "exam_admin"
+    },
+    {
+      "id": "ms-exam-day",
+      "date": "2027-12-20",
+      "title": "目标院校（可自定义） 计算机学院 · 408 初试日",
+      "category": "exam_day"
+    }
+  ],
+  "phases": [
+    {
+      "code": "foundation",
+      "name": "基础期",
+      "startDate": "2026-12-24",
+      "endDate": "2027-06-29",
+      "mathRatioMin": 0.4,
+      "dailyTargetMinutes": {
+        "math1": 150,
+        "mech841": 60,
+        "english1": 60,
+        "politics": 0
+      },
+      "dailyFlexibleMinutes": 30,
+      "deLoadBaseline": {
+        "math1": 40,
+        "mech841": 20,
+        "english1": 30,
+        "politics": 0
+      }
+    },
+    {
+      "code": "intensive",
+      "name": "强化期",
+      "startDate": "2027-06-30",
+      "endDate": "2027-10-01",
+      "mathRatioMin": 0.4,
+      "dailyTargetMinutes": {
+        "math1": 240,
+        "mech841": 120,
+        "english1": 75,
+        "politics": 45
+      },
+      "politicsStartDate": "2027-08-25",
+      "dailyFlexibleMinutes": 40,
+      "deLoadBaseline": {
+        "math1": 80,
+        "mech841": 45,
+        "english1": 35,
+        "politics": 20
+      }
+    },
+    {
+      "code": "past_papers",
+      "name": "真题期",
+      "startDate": "2027-10-02",
+      "endDate": "2027-11-28",
+      "mathRatioMin": 0.35,
+      "dailyTargetMinutes": {
+        "math1": 210,
+        "mech841": 150,
+        "english1": 90,
+        "politics": 90
+      },
+      "dailyFlexibleMinutes": 30,
+      "deLoadBaseline": {
+        "math1": 80,
+        "mech841": 60,
+        "english1": 40,
+        "politics": 30
+      }
+    },
+    {
+      "code": "sprint",
+      "name": "冲刺期",
+      "startDate": "2027-11-29",
+      "endDate": "2027-12-19",
+      "mathRatioMin": 0.3,
+      "dailyTargetMinutes": {
+        "math1": 180,
+        "mech841": 150,
+        "english1": 90,
+        "politics": 120
+      },
+      "dailyFlexibleMinutes": 30,
+      "deLoadBaseline": {
+        "math1": 90,
+        "mech841": 60,
+        "english1": 45,
+        "politics": 60
+      }
+    }
+  ],
+  "units": [
+    {
+      "key": "cs-m1-f1",
+      "phase": "foundation",
+      "subject": "math1",
+      "tier": "core",
+      "book": "高数基础讲义",
+      "chapter": "高数上册：极限/导数/积分",
+      "title": "听课精讲 + 基础例题与课后习题过关",
+      "sessions": 65,
+      "estimatedMinutes": 150,
+      "recommendedSlot": "08:30-11:00"
+    },
+    {
+      "key": "cs-m1-f2",
+      "phase": "foundation",
+      "subject": "math1",
+      "tier": "core",
+      "book": "高数/线代/概统基础",
+      "chapter": "高数下册 + 线代 + 概率论基础",
+      "title": "多元微积分/矩阵特征值/随机变量分布基础全刷",
+      "sessions": 120,
+      "estimatedMinutes": 150,
+      "recommendedSlot": "08:30-11:00"
+    },
+    {
+      "key": "cs-408-f1",
+      "phase": "foundation",
+      "subject": "mech841",
+      "tier": "core",
+      "book": "王道数据结构",
+      "chapter": "数据结构：线性表/树/图/排序查找",
+      "title": "吃透核心数据结构 + 王道单选与算法大题入门",
+      "sessions": 60,
+      "estimatedMinutes": 60,
+      "recommendedSlot": "14:30-15:30"
+    },
+    {
+      "key": "cs-408-f2",
+      "phase": "foundation",
+      "subject": "mech841",
+      "tier": "core",
+      "book": "王道计算机组成原理",
+      "chapter": "计组：数制/存储体系/指令/CPU/总线",
+      "title": "理解存储层次与流水线 + 课后选择题",
+      "sessions": 65,
+      "estimatedMinutes": 60,
+      "recommendedSlot": "14:30-15:30"
+    },
+    {
+      "key": "cs-408-f3",
+      "phase": "foundation",
+      "subject": "mech841",
+      "tier": "core",
+      "book": "王道操作系统与计网",
+      "chapter": "OS 进程内存文件 + 计网 TCP/IP 协议栈",
+      "title": "PV 操作/页面置换 + 五层协议抓包理解",
+      "sessions": 65,
+      "estimatedMinutes": 60,
+      "recommendedSlot": "14:30-15:30"
+    },
+    {
+      "key": "cs-e1-f1",
+      "phase": "foundation",
+      "subject": "english1",
+      "tier": "core",
+      "book": "核心词汇与早年真题",
+      "chapter": "每日核心词 + 长难句与阅读精读",
+      "title": "每日核心词循环 60 词 + 精读真题阅读 1 篇",
+      "sessions": 190,
+      "estimatedMinutes": 60,
+      "recommendedSlot": "19:00-20:00"
+    },
+    {
+      "key": "cs-m1-i1",
+      "phase": "intensive",
+      "subject": "math1",
+      "tier": "core",
+      "book": "数学一强化讲义 + 习题册",
+      "chapter": "高数/线代/概统强化专题突破",
+      "title": "专题方法论 + 限时综合题组训练",
+      "sessions": 95,
+      "estimatedMinutes": 240,
+      "recommendedSlot": "08:00-12:00"
+    },
+    {
+      "key": "cs-408-i1",
+      "phase": "intensive",
+      "subject": "mech841",
+      "tier": "core",
+      "book": "王道四科二刷 + 综合应用题",
+      "chapter": "408 四科高频大题专题（算法/Cache/PV/路由）",
+      "title": "手写代码题与跨章节综合应用大题精刷",
+      "sessions": 95,
+      "estimatedMinutes": 120,
+      "recommendedSlot": "14:00-16:00"
+    },
+    {
+      "key": "cs-e1-i1",
+      "phase": "intensive",
+      "subject": "english1",
+      "tier": "core",
+      "book": "近15年英语一真题",
+      "chapter": "真题阅读二刷 + 新题型与翻译",
+      "title": "限时阅读 2 篇 + 选项干扰项归因",
+      "sessions": 95,
+      "estimatedMinutes": 75,
+      "recommendedSlot": "16:30-17:45"
+    },
+    {
+      "key": "cs-p-i1",
+      "phase": "intensive",
+      "subject": "politics",
+      "tier": "core",
+      "book": "肖1000题",
+      "chapter": "马原/史纲/毛中特/新思想/思修",
+      "title": "强化课倍速精听 + 当章肖1000题一刷",
+      "sessions": 40,
+      "estimatedMinutes": 45,
+      "recommendedSlot": "20:15-21:00"
+    },
+    {
+      "key": "cs-m1-p1",
+      "phase": "past_papers",
+      "subject": "math1",
+      "tier": "core",
+      "book": "近15年数学一真题",
+      "chapter": "上午 08:30–11:30 限时全真套卷",
+      "title": "隔日整套模考 + 次日逐题订正回炉",
+      "sessions": 62,
+      "estimatedMinutes": 210,
+      "recommendedSlot": "08:30-12:00"
+    },
+    {
+      "key": "cs-408-p1",
+      "phase": "past_papers",
+      "subject": "mech841",
+      "tier": "core",
+      "book": "2009–2026 408 历年真题",
+      "chapter": "下午 14:00–17:00 限时真题套卷",
+      "title": "整套 408 限时演练 + 四科高频错题本复盘",
+      "sessions": 62,
+      "estimatedMinutes": 150,
+      "recommendedSlot": "14:00-16:30"
+    },
+    {
+      "key": "cs-e1-p1",
+      "phase": "past_papers",
+      "subject": "english1",
+      "tier": "core",
+      "book": "英语一真题与作文模板",
+      "chapter": "大小作文模板默写 + 近 3 年全真模考",
+      "title": "真题复刷 + 个人功能句模板打磨",
+      "sessions": 62,
+      "estimatedMinutes": 90,
+      "recommendedSlot": "17:00-18:30"
+    },
+    {
+      "key": "cs-p-p1",
+      "phase": "past_papers",
+      "subject": "politics",
+      "tier": "core",
+      "book": "1000题错题 + 肖八",
+      "chapter": "肖八选择题精刷与时政汇总",
+      "title": "每日限时 1 套肖八选择 + 错题标注",
+      "sessions": 62,
+      "estimatedMinutes": 90,
+      "recommendedSlot": "19:30-21:00"
+    },
+    {
+      "key": "cs-m1-s1",
+      "phase": "sprint",
+      "subject": "math1",
+      "tier": "core",
+      "book": "冲刺模拟套卷",
+      "chapter": "全真压轴模拟 + 错题本回看",
+      "title": "上午限时模考 + 高频公式定理速览",
+      "sessions": 20,
+      "estimatedMinutes": 180,
+      "recommendedSlot": "08:30-11:30"
+    },
+    {
+      "key": "cs-408-s1",
+      "phase": "sprint",
+      "subject": "mech841",
+      "tier": "core",
+      "book": "王道模拟卷 + 错题本",
+      "chapter": "408 冲刺模考与薄弱大题清零",
+      "title": "全真计时演练 + 手写代码模板默写",
+      "sessions": 20,
+      "estimatedMinutes": 150,
+      "recommendedSlot": "14:00-16:30"
+    },
+    {
+      "key": "cs-e1-s1",
+      "phase": "sprint",
+      "subject": "english1",
+      "tier": "core",
+      "book": "作文模板与真题词汇",
+      "chapter": "考前作文全真默写 + 保持阅读手感",
+      "title": "大小作文计时默写 + 每日 1 篇阅读保温",
+      "sessions": 20,
+      "estimatedMinutes": 90,
+      "recommendedSlot": "17:00-18:30"
+    },
+    {
+      "key": "cs-p-s1",
+      "phase": "sprint",
+      "subject": "politics",
+      "tier": "core",
+      "book": "肖四分析题",
+      "chapter": "肖四全套背诵与选择题二刷",
+      "title": "肖四核心大题分块背诵 + 默写答题框架",
+      "sessions": 20,
+      "estimatedMinutes": 120,
+      "recommendedSlot": "19:00-21:00"
+    }
+  ]
+}
+

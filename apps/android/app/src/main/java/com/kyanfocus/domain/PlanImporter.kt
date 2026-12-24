@@ -21,10 +21,20 @@ sealed class PlanImportResult {
 }
 
 data class DecodedPairingConfig(
-    val supabaseUrl: String,
-    val supabaseAnonKey: String,
-    val userId: String,
-    val webAiUrl: String
+    val githubRepo: String = "",
+    val githubToken: String = "",
+    val githubBranch: String = "main",
+    val supabaseUrl: String = "",
+    val supabaseAnonKey: String = "",
+    val userId: String = "",
+    val webAiUrl: String = "",
+    val subscribedPlanUrl: String = ""
+)
+
+data class OfficialStaticPlanLink(
+    val id: String,
+    val label: String,
+    val url: String
 )
 
 /**
@@ -34,6 +44,29 @@ data class DecodedPairingConfig(
 object PlanImporter {
 
     private val isoDateRegex = Regex("""^\d{4}-\d{2}-\d{2}$""")
+
+    val OFFICIAL_STATIC_PLANS: List<OfficialStaticPlanLink> = listOf(
+        OfficialStaticPlanLink(
+            id = "xidian-841-2028",
+            label = "西电机电 841",
+            url = "https://raw.githubusercontent.com/icts-hub/kyanfocus/main/docs/plans/xidian-841-2028.json"
+        ),
+        OfficialStaticPlanLink(
+            id = "cs-408-2028",
+            label = "计算机 408",
+            url = "https://raw.githubusercontent.com/icts-hub/kyanfocus/main/docs/plans/cs-408-2028.json"
+        ),
+        OfficialStaticPlanLink(
+            id = "ee-signal-2028",
+            label = "信号与系统",
+            url = "https://raw.githubusercontent.com/icts-hub/kyanfocus/main/docs/plans/ee-signal-2028.json"
+        ),
+        OfficialStaticPlanLink(
+            id = "eng-master-math2-2028",
+            label = "工科专硕",
+            url = "https://raw.githubusercontent.com/icts-hub/kyanfocus/main/docs/plans/eng-master-math2-2028.json"
+        )
+    )
 
     val BUILTIN_TEMPLATES: List<BuiltinMobileTemplate> = listOf(
         BuiltinMobileTemplate(
@@ -416,27 +449,39 @@ object PlanImporter {
 
     fun encodePairingCode(settings: SyncSettings): String {
         val json = JSONObject().apply {
-            put("v", 1)
+            put("v", 2)
+            put("ghr", settings.githubRepo.trim())
+            put("ght", settings.githubToken.trim())
+            put("ghb", settings.githubBranch.trim().ifBlank { "main" })
             put("u", settings.supabaseUrl.trim())
             put("k", settings.supabaseAnonKey.trim())
             put("id", settings.userId.trim())
             put("ai", settings.webAiUrl.trim())
+            put("planUrl", settings.subscribedPlanUrl.trim())
         }.toString()
         val b64 = Base64.getEncoder().encodeToString(json.toByteArray(StandardCharsets.UTF_8))
-        return "KYANPAIR1:$b64"
+        return "KYANPAIR2:$b64"
     }
 
     fun decodePairingCode(rawCode: String): DecodedPairingConfig? {
         val clean = rawCode.trim()
-        if (!clean.startsWith("KYANPAIR1:")) return null
+        val payloadB64 = when {
+            clean.startsWith("KYANPAIR2:") -> clean.removePrefix("KYANPAIR2:").trim()
+            clean.startsWith("KYANPAIR1:") -> clean.removePrefix("KYANPAIR1:").trim()
+            else -> return null
+        }
         return runCatching {
-            val bytes = Base64.getDecoder().decode(clean.removePrefix("KYANPAIR1:").trim())
+            val bytes = Base64.getDecoder().decode(payloadB64)
             val obj = JSONObject(String(bytes, StandardCharsets.UTF_8))
             DecodedPairingConfig(
+                githubRepo = obj.optString("ghr", ""),
+                githubToken = obj.optString("ght", ""),
+                githubBranch = obj.optString("ghb", "main").ifBlank { "main" },
                 supabaseUrl = obj.optString("u", ""),
                 supabaseAnonKey = obj.optString("k", ""),
                 userId = obj.optString("id", ""),
-                webAiUrl = obj.optString("ai", "")
+                webAiUrl = obj.optString("ai", ""),
+                subscribedPlanUrl = obj.optString("planUrl", "")
             )
         }.getOrNull()
     }

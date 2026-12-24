@@ -1,0 +1,33 @@
+{
+  "updatedAt": "2026-12-24T11:23:24.559Z",
+  "plans": [
+    {
+      "id": "xidian-841-2028",
+      "name": "西电机电 2028 · 841 机械原理",
+      "badge": "默认",
+      "description": "数学一（张宇30/36讲+1000题）+ 841 机械原理（孙桓+真题）+ 英语一 + 政治",
+      "url": "https://raw.githubusercontent.com/icts-hub/kyanfocus/main/docs/plans/xidian-841-2028.json"
+    },
+    {
+      "id": "cs-408-2028",
+      "name": "计算机 408 通用考研",
+      "badge": "热门",
+      "description": "数学一 + 408 计算机学科专业基础（王道四件套+真题）+ 英语一 + 政治",
+      "url": "https://raw.githubusercontent.com/icts-hub/kyanfocus/main/docs/plans/cs-408-2028.json"
+    },
+    {
+      "id": "ee-signal-2028",
+      "name": "电子信息 / 通信通用（信号与系统）",
+      "badge": "工科",
+      "description": "数学一 + 信号与系统/电路分析（奥本海姆/郑君里+真题）+ 英语一 + 政治",
+      "url": "https://raw.githubusercontent.com/icts-hub/kyanfocus/main/docs/plans/ee-signal-2028.json"
+    },
+    {
+      "id": "eng-master-math2-2028",
+      "name": "工科专硕通用（数二 + 英二 + 专业课）",
+      "badge": "专硕",
+      "description": "适配机械/控制/材料/自动化专硕：数学二 + 自命题专业课 + 英语二 + 政治",
+      "url": "https://raw.githubusercontent.com/icts-hub/kyanfocus/main/docs/plans/eng-master-math2-2028.json"
+    }
+  ]
+}

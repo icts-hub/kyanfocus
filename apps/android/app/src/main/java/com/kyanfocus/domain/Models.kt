@@ -86,6 +86,10 @@ data class OtaManifest(
 )
 
 data class SyncSettings(
+    val githubRepo: String = "icts-hub/kyanfocus-data",
+    val githubToken: String = "",
+    val githubBranch: String = "main",
+    val subscribedPlanUrl: String = "",
     val supabaseUrl: String = "",
     val supabaseAnonKey: String = "",
     val userId: String = "",
@@ -93,7 +97,10 @@ data class SyncSettings(
     val otaMirrorPrefix: String = "",
     val themeOverride: String = "system", // "system" | "light" | "dark"
     val shelvedUntilDate: String = ""
-)
+) {
+    fun isGitHubSyncReady(): Boolean =
+        githubRepo.trim().contains("/") && githubToken.trim().length >= 8
+}
 
 data class FocusLockState(
     val isLocked: Boolean = false,

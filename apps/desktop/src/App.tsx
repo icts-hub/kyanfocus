@@ -1,6 +1,7 @@
 import { useEffect, useMemo } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useKyanStore, computeDashboardMetrics } from './store/useKyanStore';
+import { isGitHubSyncConfigured } from './lib/githubSync';
 import { subscribePlanProfileRealtime } from './lib/supabase';
 import {
   isTauriRuntime,
@@ -54,6 +55,7 @@ export function App() {
     openSnipCapture,
     switchAiRelayToPrompt,
     checkOtaUpdate,
+    githubSyncConfig,
     supabaseConfig,
     pullCloudPlanSnapshot,
     applyRemotePlanProfile,
@@ -75,7 +77,22 @@ export function App() {
     return () => window.clearInterval(midnightWatch);
   }, [syncToTodayAndAutoHeal, checkOtaUpdate]);
 
-  // Bidirectional Cross-Device Plan & Progress Sync (Windows <-> Android via Supabase Realtime)
+  // Bidirectional Cross-Device Sync via GitHub Private Repo (Primary, ETag/304 zero quota cost!)
+  useEffect(() => {
+    if (!isGitHubSyncConfigured(githubSyncConfig)) return;
+    void pullCloudPlanSnapshot(true);
+    const timer = window.setInterval(() => {
+      void pullCloudPlanSnapshot(true);
+    }, 15_000);
+    return () => window.clearInterval(timer);
+  }, [
+    githubSyncConfig.repo,
+    githubSyncConfig.token,
+    githubSyncConfig.branch,
+    pullCloudPlanSnapshot
+  ]);
+
+  // Optional Secondary Sync via Supabase Realtime
   useEffect(() => {
     if (!supabaseConfig.url || !supabaseConfig.anonKey || !supabaseConfig.userId) return;
     void pullCloudPlanSnapshot(true);

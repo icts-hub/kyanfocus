@@ -100,16 +100,37 @@ class KaoyanCalendarTest {
 
         val code = PlanImporter.encodePairingCode(
             SyncSettings(
+                githubRepo = "icts-hub/kyanfocus-data",
+                githubToken = "github_pat_demo_token",
+                githubBranch = "main",
+                subscribedPlanUrl = "https://raw.githubusercontent.com/icts-hub/kyanfocus/main/docs/plans/cs-408-2028.json",
                 supabaseUrl = "https://demo.supabase.co",
                 supabaseAnonKey = "anon-key",
                 userId = "uid-123",
                 webAiUrl = "https://gemini.google.com/app"
             )
         )
-        assertTrue(code.startsWith("KYANPAIR1:"))
+        assertTrue(code.startsWith("KYANPAIR2:"))
         val decoded = PlanImporter.decodePairingCode(code)
         assertNotNull(decoded)
+        assertEquals("icts-hub/kyanfocus-data", decoded?.githubRepo)
+        assertEquals("github_pat_demo_token", decoded?.githubToken)
+        assertEquals("main", decoded?.githubBranch)
+        assertEquals(
+            "https://raw.githubusercontent.com/icts-hub/kyanfocus/main/docs/plans/cs-408-2028.json",
+            decoded?.subscribedPlanUrl
+        )
         assertEquals("https://demo.supabase.co", decoded?.supabaseUrl)
         assertEquals("uid-123", decoded?.userId)
+
+        // Legacy KYANPAIR1 backward compatibility
+        val v1Payload = java.util.Base64.getEncoder().encodeToString(
+            """{"v":1,"u":"https://legacy.supabase.co","k":"legacy-key","id":"legacy-uid","ai":"https://chatgpt.com"}"""
+                .toByteArray(java.nio.charset.StandardCharsets.UTF_8)
+        )
+        val decodedV1 = PlanImporter.decodePairingCode("KYANPAIR1:$v1Payload")
+        assertNotNull(decodedV1)
+        assertEquals("https://legacy.supabase.co", decodedV1?.supabaseUrl)
+        assertEquals("legacy-uid", decodedV1?.userId)
     }
 }

@@ -32,6 +32,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kyanfocus.BuildConfig
+import com.kyanfocus.data.GitHubSyncClient
 import com.kyanfocus.data.KyanRepository
 import com.kyanfocus.data.SupabaseRealtimeClient
 import com.kyanfocus.domain.PlanImporter
@@ -51,6 +52,7 @@ import com.kyanfocus.ui.theme.LocalKyanColors
 @Composable
 fun SupervisionSettingsScreen(
     repository: KyanRepository,
+    gitHubSyncClient: GitHubSyncClient,
     realtimeClient: SupabaseRealtimeClient,
     onOpenOtaSheet: () -> Unit,
     onOpenPlanImport: () -> Unit
@@ -59,9 +61,15 @@ fun SupervisionSettingsScreen(
     val context = LocalContext.current
     val settings by repository.settings.collectAsState()
     val activePlan by repository.activePlan.collectAsState()
+    val githubStatus by gitHubSyncClient.connectionState.collectAsState()
     val realtimeStatus by realtimeClient.connectionState.collectAsState()
+    val effectiveChannelStatus = if (settings.isGitHubSyncReady()) githubStatus else realtimeStatus
 
     var audit by remember { mutableStateOf(UsageStatsHelper.auditPermissions(context)) }
+    var ghRepo by remember(settings.githubRepo) { mutableStateOf(settings.githubRepo.ifBlank { "icts-hub/kyanfocus-data" }) }
+    var ghBranch by remember(settings.githubBranch) { mutableStateOf(settings.githubBranch.ifBlank { "main" }) }
+    var ghToken by remember(settings.githubToken) { mutableStateOf(settings.githubToken) }
+    var showSupabaseOptional by remember { mutableStateOf(settings.supabaseUrl.isNotBlank()) }
     var sbUrl by remember(settings.supabaseUrl) { mutableStateOf(settings.supabaseUrl) }
     var sbKey by remember(settings.supabaseAnonKey) { mutableStateOf(settings.supabaseAnonKey) }
     var sbUser by remember(settings.userId) { mutableStateOf(settings.userId) }
@@ -124,11 +132,11 @@ fun SupervisionSettingsScreen(
             }
         }
 
-        // 2. Instant OLED Lock Screen Test + Background Realtime Service
+        // 2. Instant OLED Lock Screen Test + Background Sync Service
         item {
             KyanGroupedCard(padding = PaddingValues(16.dp)) {
                 Text(
-                    text = "跨端联动锁机通道 · $realtimeStatus",
+                    text = "跨端联动锁机通道 · $effectiveChannelStatus",
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Medium,
                     color = colors.textPrimary
@@ -157,7 +165,7 @@ fun SupervisionSettingsScreen(
                         primary = false,
                         onClick = {
                             RealtimeSyncForegroundService.start(context)
-                            Toast.makeText(context, "已启动 Supabase Realtime 前台常驻守护", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(context, "已启动跨端专注守护通道（ETag 0 消耗）", Toast.LENGTH_SHORT).show()
                         },
                         modifier = Modifier.weight(1f)
                     )
@@ -193,7 +201,7 @@ fun SupervisionSettingsScreen(
             }
         }
 
-        // 4. Plan Import & 5-Second Cross-Device Pairing Code (KYANPAIR1)
+        // 4. Plan Import & 5-Second Cross-Device Pairing Code (KYANPAIR2 / KYANPAIR1)
         item {
             KyanGroupedCard(padding = PaddingValues(16.dp)) {
                 Row(
@@ -225,7 +233,7 @@ fun SupervisionSettingsScreen(
                 OutlinedTextField(
                     value = pairingCodeInput,
                     onValueChange = { pairingCodeInput = it },
-                    label = { Text("粘贴电脑端配对码 (KYANPAIR1:...) 一键同步") },
+                    label = { Text("粘贴电脑端配对码 (KYANPAIR2:...) 一键接入") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -243,15 +251,24 @@ fun SupervisionSettingsScreen(
                                 Toast.makeText(context, "无效配对码，请从 PC 端「导入计划 → 导出与双端同步」复制", Toast.LENGTH_SHORT).show()
                             } else {
                                 val next = settings.copy(
-                                    supabaseUrl = decoded.supabaseUrl,
-                                    supabaseAnonKey = decoded.supabaseAnonKey,
-                                    userId = decoded.userId,
+                                    githubRepo = decoded.githubRepo.ifBlank { settings.githubRepo },
+                                    githubToken = decoded.githubToken.ifBlank { settings.githubToken },
+                                    githubBranch = decoded.githubBranch.ifBlank { settings.githubBranch },
+                                    subscribedPlanUrl = decoded.subscribedPlanUrl.ifBlank { settings.subscribedPlanUrl },
+                                    supabaseUrl = decoded.supabaseUrl.ifBlank { settings.supabaseUrl },
+                                    supabaseAnonKey = decoded.supabaseAnonKey.ifBlank { settings.supabaseAnonKey },
+                                    userId = decoded.userId.ifBlank { settings.userId },
                                     webAiUrl = decoded.webAiUrl.ifBlank { settings.webAiUrl }
                                 )
                                 repository.updateSettings(next)
-                                realtimeClient.connect(next)
+                                if (next.isGitHubSyncReady()) {
+                                    gitHubSyncClient.startPolling(next)
+                                }
+                                if (next.supabaseUrl.isNotBlank() && next.supabaseAnonKey.isNotBlank()) {
+                                    realtimeClient.connect(next)
+                                }
                                 pairingCodeInput = ""
-                                Toast.makeText(context, "配对成功，正在同步电脑端最新计划与进度…", Toast.LENGTH_SHORT).show()
+                                Toast.makeText(context, "配对成功，正在拉取电脑端最新计划与进度…", Toast.LENGTH_SHORT).show()
                             }
                         },
                         modifier = Modifier.weight(1f)
@@ -260,51 +277,73 @@ fun SupervisionSettingsScreen(
                         text = "立即同步",
                         primary = false,
                         onClick = {
-                            realtimeClient.pullPlanProfileAsync(settings) { ok ->
-                                if (!ok && settings.userId.isNotBlank()) {
-                                    realtimeClient.pushPlanProfileAsync(
-                                        settings,
-                                        repository.buildCloudPlanPayload(settings.userId)
-                                    )
+                            if (settings.isGitHubSyncReady()) {
+                                gitHubSyncClient.pullSyncStateOnceAsync(settings) { ok ->
+                                    if (!ok) {
+                                        gitHubSyncClient.pushSyncStateAsync(
+                                            settings,
+                                            repository.buildCloudPlanPayload("github-sync")
+                                        )
+                                    }
                                 }
+                                Toast.makeText(context, "已触发 GitHub 私有仓双向同步", Toast.LENGTH_SHORT).show()
+                            } else {
+                                realtimeClient.pullPlanProfileAsync(settings) { ok ->
+                                    if (!ok && settings.userId.isNotBlank()) {
+                                        realtimeClient.pushPlanProfileAsync(
+                                            settings,
+                                            repository.buildCloudPlanPayload(settings.userId)
+                                        )
+                                    }
+                                }
+                                Toast.makeText(context, "已触发双端同步", Toast.LENGTH_SHORT).show()
                             }
-                            Toast.makeText(context, "已触发双端同步", Toast.LENGTH_SHORT).show()
                         }
                     )
                 }
             }
         }
 
-        // 5. Supabase Free-Tier & Web AI & Weak-Network OTA Mirror Config
+        // 5. Primary Recommended Sync: GitHub Private Repo (¥0 Never Pauses) + Web AI & OTA Mirror
         item {
             KyanGroupedCard(padding = PaddingValues(16.dp)) {
                 Text(
-                    text = "Supabase 免费层 / 网页 AI / OTA 弱网镜像",
+                    text = "GitHub 私有数据仓同步（推荐 · ¥0 永不休眠）",
                     fontSize = 14.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = colors.textPrimary
                 )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = "仅需填入单仓 Fine-grained PAT（仅授 Contents 读写），ETag 304 零配额消耗，电脑开专注 6 秒内自动锁屏。",
+                    fontSize = 11.sp,
+                    color = colors.textTertiary
+                )
                 Spacer(Modifier.height(10.dp))
-                OutlinedTextField(
-                    value = sbUrl,
-                    onValueChange = { sbUrl = it },
-                    label = { Text("Supabase Project URL") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedTextField(
+                        value = ghRepo,
+                        onValueChange = { ghRepo = it },
+                        label = { Text("私有数据仓 (owner/repo)") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1.7f)
+                    )
+                    OutlinedTextField(
+                        value = ghBranch,
+                        onValueChange = { ghBranch = it },
+                        label = { Text("分支") },
+                        singleLine = true,
+                        modifier = Modifier.weight(0.8f)
+                    )
+                }
                 Spacer(Modifier.height(8.dp))
                 OutlinedTextField(
-                    value = sbKey,
-                    onValueChange = { sbKey = it },
-                    label = { Text("Supabase Anon Key") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Spacer(Modifier.height(8.dp))
-                OutlinedTextField(
-                    value = sbUser,
-                    onValueChange = { sbUser = it },
-                    label = { Text("User UUID（与 PC 端填同一账号）") },
+                    value = ghToken,
+                    onValueChange = { ghToken = it },
+                    label = { Text("Fine-grained PAT (github_pat_...)") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -320,28 +359,101 @@ fun SupervisionSettingsScreen(
                 OutlinedTextField(
                     value = mirrorPrefix,
                     onValueChange = { mirrorPrefix = it },
-                    label = { Text("OTA 更新源镜像前缀（弱网可选，留空直连 GitHub）") },
+                    label = { Text("OTA / 静态计划弱网镜像前缀（可选，留空直连）") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
                 Spacer(Modifier.height(12.dp))
                 KyanSpringPillButton(
-                    text = "保存并重连 Realtime 通道",
+                    text = "保存并校验 GitHub 同步通道",
                     primary = true,
                     onClick = {
                         val updated = settings.copy(
-                            supabaseUrl = sbUrl.trim(),
-                            supabaseAnonKey = sbKey.trim(),
-                            userId = sbUser.trim(),
+                            githubRepo = ghRepo.trim().ifBlank { "icts-hub/kyanfocus-data" },
+                            githubBranch = ghBranch.trim().ifBlank { "main" },
+                            githubToken = ghToken.trim(),
                             webAiUrl = webAiUrl.trim(),
                             otaMirrorPrefix = mirrorPrefix.trim()
                         )
                         repository.updateSettings(updated)
-                        realtimeClient.connect(updated)
-                        Toast.makeText(context, "配置已保存", Toast.LENGTH_SHORT).show()
+                        if (updated.isGitHubSyncReady()) {
+                            gitHubSyncClient.testConnectionAsync(updated) { ok, msg ->
+                                Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+                                if (ok) gitHubSyncClient.startPolling(updated)
+                            }
+                        } else {
+                            Toast.makeText(context, "设置已保存", Toast.LENGTH_SHORT).show()
+                        }
                     },
                     modifier = Modifier.fillMaxWidth()
                 )
+
+                Spacer(Modifier.height(12.dp))
+                KyanHairline()
+                Spacer(Modifier.height(8.dp))
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { showSupabaseOptional = !showSupabaseOptional }
+                        .padding(vertical = 4.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "备选通道：Supabase Realtime（可选）",
+                        fontSize = 12.sp,
+                        color = colors.textSecondary
+                    )
+                    Text(
+                        text = if (showSupabaseOptional) "收起" else "展开 ›",
+                        fontSize = 12.sp,
+                        color = colors.textTertiary
+                    )
+                }
+
+                if (showSupabaseOptional) {
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = sbUrl,
+                        onValueChange = { sbUrl = it },
+                        label = { Text("Supabase Project URL") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = sbKey,
+                        onValueChange = { sbKey = it },
+                        label = { Text("Supabase Anon Key") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = sbUser,
+                        onValueChange = { sbUser = it },
+                        label = { Text("User UUID") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    KyanSpringPillButton(
+                        text = "保存并重连 Supabase",
+                        primary = false,
+                        onClick = {
+                            val updated = settings.copy(
+                                supabaseUrl = sbUrl.trim(),
+                                supabaseAnonKey = sbKey.trim(),
+                                userId = sbUser.trim()
+                            )
+                            repository.updateSettings(updated)
+                            realtimeClient.connect(updated)
+                            Toast.makeText(context, "Supabase 通道已保存", Toast.LENGTH_SHORT).show()
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
             }
         }
 

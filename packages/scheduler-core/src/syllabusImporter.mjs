@@ -759,40 +759,52 @@ export function buildAiSyllabusGeneratorPrompt({
 }
 
 /**
- * Compact 1-line Cross-Device Pairing Code (`KYANPAIR1:...`) so Android pairs with Desktop in 5 seconds.
+ * Compact 1-line Cross-Device Pairing Code (`KYANPAIR2:...`) supporting BOTH
+ * GitHub Private Data Repo Sync (recommended, never pauses) AND optional Supabase Realtime.
+ * Backward compatible with `KYANPAIR1:`.
  */
 export function encodeSyncPairingCode(payload) {
   const json = JSON.stringify({
-    v: 1,
+    v: 2,
+    ghr: String(payload.githubRepo ?? '').trim(),
+    ght: String(payload.githubToken ?? '').trim(),
+    ghb: String(payload.githubBranch ?? 'main').trim() || 'main',
     u: String(payload.supabaseUrl ?? '').trim(),
     k: String(payload.supabaseAnonKey ?? '').trim(),
     id: String(payload.userId ?? '').trim(),
-    ai: String(payload.webAiUrl ?? '').trim()
+    ai: String(payload.webAiUrl ?? '').trim(),
+    spu: String(payload.subscribedPlanUrl ?? '').trim()
   });
   const bytes = new TextEncoder().encode(json);
   let bin = '';
   for (const b of bytes) bin += String.fromCharCode(b);
   const b64 = typeof btoa === 'function' ? btoa(bin) : Buffer.from(bytes).toString('base64');
-  return `KYANPAIR1:${b64}`;
+  return `KYANPAIR2:${b64}`;
 }
 
 export function decodeSyncPairingCode(rawCode) {
   const clean = String(rawCode ?? '').trim();
-  if (!clean.startsWith('KYANPAIR1:')) {
-    return { ok: false, error: '无效的配对码（应以 KYANPAIR1: 开头）' };
+  const isV2 = clean.startsWith('KYANPAIR2:');
+  const isV1 = clean.startsWith('KYANPAIR1:');
+  if (!isV2 && !isV1) {
+    return { ok: false, error: '无效的配对码（应以 KYANPAIR2: 或 KYANPAIR1: 开头）' };
   }
   try {
-    const b64 = clean.slice('KYANPAIR1:'.length).trim();
+    const b64 = clean.slice(clean.indexOf(':') + 1).trim();
     const bin = typeof atob === 'function' ? atob(b64) : Buffer.from(b64, 'base64').toString('binary');
     const bytes = Uint8Array.from(bin, (c) => c.charCodeAt(0));
     const parsed = JSON.parse(new TextDecoder().decode(bytes));
     return {
       ok: true,
       config: {
+        githubRepo: String(parsed.ghr ?? ''),
+        githubToken: String(parsed.ght ?? ''),
+        githubBranch: String(parsed.ghb ?? 'main') || 'main',
         supabaseUrl: String(parsed.u ?? ''),
         supabaseAnonKey: String(parsed.k ?? ''),
         userId: String(parsed.id ?? ''),
-        webAiUrl: String(parsed.ai ?? '')
+        webAiUrl: String(parsed.ai ?? ''),
+        subscribedPlanUrl: String(parsed.spu ?? '')
       }
     };
   } catch {

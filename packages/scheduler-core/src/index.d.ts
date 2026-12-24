@@ -300,14 +300,30 @@ export function buildAiSyllabusGeneratorPrompt(params?: {
 }): string;
 
 export function encodeSyncPairingCode(payload: {
+  githubRepo?: string;
+  githubToken?: string;
+  githubBranch?: string;
   supabaseUrl?: string;
   supabaseAnonKey?: string;
   userId?: string;
   webAiUrl?: string;
+  subscribedPlanUrl?: string;
 }): string;
 
 export function decodeSyncPairingCode(
   rawCode: string
 ):
-  | { ok: true; config: { supabaseUrl: string; supabaseAnonKey: string; userId: string; webAiUrl: string } }
+  | {
+      ok: true;
+      config: {
+        githubRepo: string;
+        githubToken: string;
+        githubBranch: string;
+        supabaseUrl: string;
+        supabaseAnonKey: string;
+        userId: string;
+        webAiUrl: string;
+        subscribedPlanUrl: string;
+      };
+    }
   | { ok: false; error: string };

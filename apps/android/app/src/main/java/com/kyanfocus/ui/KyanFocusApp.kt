@@ -29,6 +29,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.sp
+import com.kyanfocus.data.GitHubSyncClient
 import com.kyanfocus.data.KyanRepository
 import com.kyanfocus.data.SupabaseRealtimeClient
 import com.kyanfocus.domain.OtaManifest
@@ -46,12 +47,15 @@ import com.kyanfocus.ui.theme.LocalKyanColors
 @Composable
 fun KyanFocusApp(
     repository: KyanRepository,
+    gitHubSyncClient: GitHubSyncClient,
     realtimeClient: SupabaseRealtimeClient,
     incomingSharedImageUri: Uri?,
     onConsumedSharedImage: () -> Unit
 ) {
     val settings by repository.settings.collectAsState()
+    val githubStatus by gitHubSyncClient.connectionState.collectAsState()
     val realtimeStatus by realtimeClient.connectionState.collectAsState()
+    val effectiveSyncStatus = if (settings.isGitHubSyncReady()) githubStatus else realtimeStatus
     val systemDark = isSystemInDarkTheme()
     val darkTheme = when (settings.themeOverride) {
         "dark" -> true
@@ -131,7 +135,7 @@ fun KyanFocusApp(
                 when (selectedTab) {
                     0 -> TodayScreen(
                         repository = repository,
-                        realtimeStatus = realtimeStatus,
+                        realtimeStatus = effectiveSyncStatus,
                         onJumpToMistakes = { selectedTab = 1 },
                         onOpenPlanImport = { showPlanImportSheet = true }
                     )
@@ -142,6 +146,7 @@ fun KyanFocusApp(
                     )
                     else -> SupervisionSettingsScreen(
                         repository = repository,
+                        gitHubSyncClient = gitHubSyncClient,
                         realtimeClient = realtimeClient,
                         onOpenOtaSheet = { showOtaSheet = true },
                         onOpenPlanImport = { showPlanImportSheet = true }
@@ -153,6 +158,7 @@ fun KyanFocusApp(
         if (showPlanImportSheet) {
             PlanImportSheet(
                 repository = repository,
+                gitHubSyncClient = gitHubSyncClient,
                 onDismiss = { showPlanImportSheet = false }
             )
         }

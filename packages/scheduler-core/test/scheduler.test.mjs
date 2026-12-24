@@ -332,16 +332,22 @@ test('Universal multi-major templates and 3-format plan importer (JSON / Markdow
   assert.equal(csvRes.ok, true);
   assert.ok(csvRes.syllabus.units.some((u) => u.chapter === '第1章 电路模型'));
 
-  // Cross-device pairing code round-trip
+  // Cross-device pairing code round-trip (KYANPAIR2 supporting GitHub Private Repo + Supabase)
   const code = encodeSyncPairingCode({
+    githubRepo: 'icts-hub/kyanfocus-data',
+    githubToken: 'github_pat_test_123',
+    githubBranch: 'main',
     supabaseUrl: 'https://demo.supabase.co',
     supabaseAnonKey: 'anon-key-123',
     userId: 'user-uuid-456',
-    webAiUrl: 'https://gemini.google.com/app'
+    webAiUrl: 'https://gemini.google.com/app',
+    subscribedPlanUrl: 'https://raw.githubusercontent.com/icts-hub/kyanfocus/main/docs/plans/cs-408-2028.json'
   });
-  assert.ok(code.startsWith('KYANPAIR1:'));
+  assert.ok(code.startsWith('KYANPAIR2:'));
   const decoded = decodeSyncPairingCode(code);
   assert.equal(decoded.ok, true);
+  assert.equal(decoded.config.githubRepo, 'icts-hub/kyanfocus-data');
+  assert.equal(decoded.config.githubToken, 'github_pat_test_123');
   assert.equal(decoded.config.supabaseUrl, 'https://demo.supabase.co');
   assert.equal(decoded.config.userId, 'user-uuid-456');
 });

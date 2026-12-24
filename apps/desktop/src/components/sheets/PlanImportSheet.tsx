@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { motion } from 'framer-motion';
-import { Upload, Download, Copy, Sparkles, RefreshCw, Check, Smartphone } from 'lucide-react';
+import { Upload, Download, Copy, Sparkles, RefreshCw, Check, Smartphone, Globe } from 'lucide-react';
 import syllabusData from '@syllabus';
 import {
   buildAiSyllabusGeneratorPrompt,
@@ -11,6 +11,7 @@ import {
   parseImportedSyllabus
 } from '@scheduler';
 import { useKyanStore } from '../../store/useKyanStore';
+import { isGitHubSyncConfigured, OFFICIAL_STATIC_PLANS } from '../../lib/githubSync';
 import { openWebAiUrlBridge } from '../../lib/tauriBridge';
 import { BottomSheet } from './BottomSheet';
 import { IOS_SPRING, TAP_FEEDBACK } from '../../lib/motion';
@@ -28,6 +29,11 @@ export function PlanImportSheet() {
     closeSheet,
     activeSyllabus,
     importActiveSyllabus,
+    importPlanFromStaticUrl,
+    githubSyncConfig,
+    updateGitHubSyncConfig,
+    subscribedPlanUrl,
+    updateSubscribedPlanUrl,
     supabaseConfig,
     updateSupabaseConfig,
     webAiUrl,
@@ -40,8 +46,18 @@ export function PlanImportSheet() {
 
   const [tab, setTab] = useState<ImportTab>('templates');
   const [rawText, setRawText] = useState('');
+  const [staticUrl, setStaticUrl] = useState(subscribedPlanUrl);
+  const [fetchingUrl, setFetchingUrl] = useState(false);
   const [resetOnImport, setResetOnImport] = useState(true);
   const [pairCodeInput, setPairCodeInput] = useState('');
+
+  const hasGhSync = isGitHubSyncConfigured(githubSyncConfig);
+  const hasSbSync = Boolean(supabaseConfig.url && supabaseConfig.anonKey && supabaseConfig.userId);
+  const activeSyncLabel = hasGhSync
+    ? `GitHub 私有仓 (${githubSyncConfig.repo})`
+    : hasSbSync
+    ? 'Supabase 免费层'
+    : '本地离线模式';
 
   const templates = useMemo(() => buildBuiltinTemplates(syllabusData), []);
   const parsePreview = useMemo(
@@ -87,20 +103,34 @@ export function PlanImportSheet() {
     showToast('已导出可分享的计划 JSON 文件（可直接发给同学或导入手机端）');
   };
 
+  const handleFetchStaticUrl = async () => {
+    if (!staticUrl.trim()) {
+      showToast('请输入 GitHub Pages / Raw JSON 静态计划地址');
+      return;
+    }
+    setFetchingUrl(true);
+    await importPlanFromStaticUrl(staticUrl.trim(), resetOnImport);
+    setFetchingUrl(false);
+  };
+
   const handleCopyPairingCode = async () => {
-    if (!supabaseConfig.url || !supabaseConfig.anonKey || !supabaseConfig.userId) {
-      showToast('请先在设置页填写 Supabase URL / Anon Key / User UUID，再生成双端配对码');
+    if (!hasGhSync && !hasSbSync) {
+      showToast('请先在设置页配置 GitHub 私有仓同步（推荐）或 Supabase，再生成双端配对码');
       return;
     }
     const code = encodeSyncPairingCode({
+      githubRepo: githubSyncConfig.repo,
+      githubToken: githubSyncConfig.token,
+      githubBranch: githubSyncConfig.branch || 'main',
       supabaseUrl: supabaseConfig.url,
       supabaseAnonKey: supabaseConfig.anonKey,
       userId: supabaseConfig.userId,
-      webAiUrl
+      webAiUrl,
+      subscribedPlanUrl
     });
     try {
       await navigator.clipboard.writeText(code);
-      showToast('已复制双端配对码（KYANPAIR1）· 打开手机端「监督与设置」一键粘贴即可完成绑定');
+      showToast('已复制双端配对码（KYANPAIR2）· 打开手机端「监督与设置」一键粘贴即完成绑定');
     } catch {
       showToast('配对码已生成');
     }
@@ -112,14 +142,27 @@ export function PlanImportSheet() {
       showToast(res.error);
       return;
     }
-    updateSupabaseConfig({
-      url: res.config.supabaseUrl,
-      anonKey: res.config.supabaseAnonKey,
-      userId: res.config.userId
-    });
+    if (res.config.githubRepo && res.config.githubToken) {
+      updateGitHubSyncConfig({
+        repo: res.config.githubRepo,
+        token: res.config.githubToken,
+        branch: res.config.githubBranch || 'main'
+      });
+    }
+    if (res.config.supabaseUrl && res.config.supabaseAnonKey) {
+      updateSupabaseConfig({
+        url: res.config.supabaseUrl,
+        anonKey: res.config.supabaseAnonKey,
+        userId: res.config.userId
+      });
+    }
     if (res.config.webAiUrl) updateWebAiUrl(res.config.webAiUrl);
+    if (res.config.subscribedPlanUrl) {
+      updateSubscribedPlanUrl(res.config.subscribedPlanUrl);
+      setStaticUrl(res.config.subscribedPlanUrl);
+    }
     setPairCodeInput('');
-    showToast('配对码已导入，正在从云端同步最新计划…');
+    showToast('配对码已导入，正在拉取最新双端数据…');
     void pullCloudPlanSnapshot(false);
   };
 
@@ -127,7 +170,7 @@ export function PlanImportSheet() {
     <BottomSheet
       open={activeSheet === 'planImport'}
       title="计划导入与双端同步"
-      subtitle="支持任意院校专业模板、JSON / Markdown / CSV 导入及 Windows ↔ Android 秒级同步"
+      subtitle="GitHub 静态计划订阅 · JSON / Markdown / CSV 导入 · GitHub 私有仓 ¥0 永不休眠同步"
       onClose={closeSheet}
     >
       <div className="flex flex-col gap-4">
@@ -216,6 +259,54 @@ export function PlanImportSheet() {
 
         {tab === 'import' && (
           <div className="flex flex-col gap-3">
+            {/* Public Static Hosting Plan Subscription (GitHub Pages / Raw JSON, Zero Token) */}
+            <div className="kf-surface-card flex flex-col gap-2 p-3.5">
+              <div className="flex items-center justify-between text-[12px]">
+                <span className="flex items-center gap-1.5 font-medium" style={{ color: 'var(--kf-text-primary)' }}>
+                  <Globe className="h-3.5 w-3.5" style={{ color: 'var(--kf-accent-blue)' }} />
+                  <span>静态托管计划 URL 订阅（GitHub Pages / Raw JSON · 免登录）</span>
+                </span>
+              </div>
+              <div className="flex gap-2">
+                <input
+                  value={staticUrl}
+                  onChange={(e) => setStaticUrl(e.target.value)}
+                  placeholder="https://raw.githubusercontent.com/.../plan.json"
+                  className="min-w-0 flex-1 rounded-[9px] px-3 py-1.5 text-[12px] outline-none"
+                  style={{ background: 'var(--kf-fill-control)', color: 'var(--kf-text-primary)' }}
+                />
+                <motion.button
+                  type="button"
+                  disabled={fetchingUrl}
+                  whileTap={TAP_FEEDBACK}
+                  onClick={() => void handleFetchStaticUrl()}
+                  className="shrink-0 rounded-[9px] px-3.5 py-1.5 text-[12px] font-medium text-white disabled:opacity-50"
+                  style={{ background: 'var(--kf-accent-blue)' }}
+                >
+                  {fetchingUrl ? '拉取中…' : '拉取并订阅'}
+                </motion.button>
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-[11px]" style={{ color: 'var(--kf-text-tertiary)' }}>
+                  官方静态源：
+                </span>
+                {OFFICIAL_STATIC_PLANS.map((p) => (
+                  <button
+                    key={p.id}
+                    type="button"
+                    onClick={() => setStaticUrl(p.url)}
+                    className="rounded-full px-2.5 py-0.5 text-[11px] transition-colors"
+                    style={{
+                      background: staticUrl === p.url ? 'rgba(0, 122, 255, 0.12)' : 'var(--kf-fill-control)',
+                      color: staticUrl === p.url ? 'var(--kf-accent-blue)' : 'var(--kf-text-secondary)'
+                    }}
+                  >
+                    {p.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
             <div className="flex flex-wrap items-center gap-2">
               <label
                 className="flex cursor-pointer items-center gap-1.5 rounded-full px-3.5 py-1.5 text-[12px] font-medium"
@@ -319,16 +410,22 @@ export function PlanImportSheet() {
         {tab === 'sync' && (
           <div className="flex flex-col gap-3">
             <div className="kf-surface-card flex flex-col gap-2.5 p-4">
-              <div className="flex items-center justify-between text-[13px]">
-                <span className="font-medium" style={{ color: 'var(--kf-text-primary)' }}>
+              <div className="flex items-center justify-between gap-2 text-[13px]">
+                <span className="truncate font-medium" style={{ color: 'var(--kf-text-primary)' }}>
                   当前计划：{activeSyllabus.planName ?? activeSyllabus.profile.targetUniversity}
                 </span>
-                <span className="kf-tabular text-[11px]" style={{ color: 'var(--kf-text-tertiary)' }}>
-                  {syncStatus === 'synced' ? '云端已同步' : syncStatus === 'syncing' ? '同步中…' : '本地离线'}
+                <span
+                  className="kf-tabular shrink-0 whitespace-nowrap rounded-full px-2.5 py-0.5 text-[11px]"
+                  style={{
+                    background: hasGhSync || hasSbSync ? 'rgba(0, 122, 255, 0.12)' : 'var(--kf-fill-control)',
+                    color: hasGhSync || hasSbSync ? 'var(--kf-accent-blue)' : 'var(--kf-text-tertiary)'
+                  }}
+                >
+                  {syncStatus === 'syncing' ? '同步中…' : activeSyncLabel}
                 </span>
               </div>
               <div className="text-[12px]" style={{ color: 'var(--kf-text-secondary)' }}>
-                导入自定义计划、勾选任务、设置搁置休战或更新错题掌握度时，将自动通过 Supabase 免费层实时双向同步至 Android 手机端（含桌面小组件）。
+                导入计划、勾选任务、设置搁置重排、复习错题及开启专注锁屏，均可自动经由 GitHub 私有仓（推荐 · ¥0 永不休眠，ETag 304 零配额消耗）双向同步至 Android 手机端。
               </div>
               {lastSyncedAt && (
                 <div className="kf-tabular text-[11px]" style={{ color: 'var(--kf-text-tertiary)' }}>
@@ -373,7 +470,7 @@ export function PlanImportSheet() {
             <div className="kf-surface-card flex flex-col gap-2 p-3.5">
               <div className="flex items-center justify-between text-[12px]">
                 <span className="font-medium" style={{ color: 'var(--kf-text-primary)' }}>
-                  粘贴配对码快速接入（KYANPAIR1）
+                  粘贴配对码快速接入（兼容 KYANPAIR2 / KYANPAIR1）
                 </span>
                 <Copy className="h-3.5 w-3.5" style={{ color: 'var(--kf-text-tertiary)' }} />
               </div>
@@ -381,7 +478,7 @@ export function PlanImportSheet() {
                 <input
                   value={pairCodeInput}
                   onChange={(e) => setPairCodeInput(e.target.value)}
-                  placeholder="粘贴从另一台设备复制的 KYANPAIR1:... 配对码"
+                  placeholder="粘贴从另一台设备复制的 KYANPAIR2:... 配对码"
                   className="min-w-0 flex-1 rounded-[9px] px-3 py-1.5 text-[12px] outline-none"
                   style={{ background: 'var(--kf-fill-control)', color: 'var(--kf-text-primary)' }}
                 />

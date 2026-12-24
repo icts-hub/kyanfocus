@@ -25,6 +25,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             KyanFocusApp(
                 repository = app.repository,
+                gitHubSyncClient = app.gitHubSyncClient,
                 realtimeClient = app.realtimeClient,
                 incomingSharedImageUri = sharedImageUri,
                 onConsumedSharedImage = { sharedImageUri = null }

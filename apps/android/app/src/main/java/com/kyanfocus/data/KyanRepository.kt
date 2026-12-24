@@ -53,6 +53,10 @@ class KyanRepository(private val context: Context) {
     fun updateSettings(next: SyncSettings, triggerSync: Boolean = false) {
         _settings.value = next
         prefs.edit()
+            .putString(KEY_GH_REPO, next.githubRepo.trim().ifBlank { "icts-hub/kyanfocus-data" })
+            .putString(KEY_GH_TOKEN, next.githubToken.trim())
+            .putString(KEY_GH_BRANCH, next.githubBranch.trim().ifBlank { "main" })
+            .putString(KEY_PLAN_URL, next.subscribedPlanUrl.trim())
             .putString(KEY_SB_URL, next.supabaseUrl.trim())
             .putString(KEY_SB_KEY, next.supabaseAnonKey.trim())
             .putString(KEY_SB_USER, next.userId.trim())
@@ -398,6 +402,10 @@ class KyanRepository(private val context: Context) {
     }
 
     private fun loadSettings(): SyncSettings = SyncSettings(
+        githubRepo = prefs.getString(KEY_GH_REPO, "icts-hub/kyanfocus-data") ?: "icts-hub/kyanfocus-data",
+        githubToken = prefs.getString(KEY_GH_TOKEN, "") ?: "",
+        githubBranch = prefs.getString(KEY_GH_BRANCH, "main") ?: "main",
+        subscribedPlanUrl = prefs.getString(KEY_PLAN_URL, "") ?: "",
         supabaseUrl = prefs.getString(KEY_SB_URL, "") ?: "",
         supabaseAnonKey = prefs.getString(KEY_SB_KEY, "") ?: "",
         userId = prefs.getString(KEY_SB_USER, "") ?: "",
@@ -529,6 +537,10 @@ class KyanRepository(private val context: Context) {
     companion object {
         private const val PREFS_NAME = "kyanfocus_android_store"
         private const val KEY_ACTIVE_PLAN_JSON = "active_plan_json"
+        private const val KEY_GH_REPO = "gh_repo"
+        private const val KEY_GH_TOKEN = "gh_token"
+        private const val KEY_GH_BRANCH = "gh_branch"
+        private const val KEY_PLAN_URL = "subscribed_plan_url"
         private const val KEY_SB_URL = "sb_url"
         private const val KEY_SB_KEY = "sb_key"
         private const val KEY_SB_USER = "sb_user"

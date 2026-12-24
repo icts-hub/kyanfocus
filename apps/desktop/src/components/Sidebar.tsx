@@ -72,7 +72,7 @@ export function Sidebar({
             whileTap={TAP_FEEDBACK}
             transition={IOS_SPRING}
             onClick={() => openSheet('settings')}
-            title="外观、Supabase 同步与设置"
+            title="外观、GitHub 同步与设置"
             className="no-drag flex h-7 w-7 items-center justify-center rounded-full text-[var(--kf-text-tertiary)] hover:bg-black/5 hover:text-[var(--kf-text-primary)] dark:hover:bg-white/10"
           >
             <Settings className="h-3.5 w-3.5" strokeWidth={1.6} />

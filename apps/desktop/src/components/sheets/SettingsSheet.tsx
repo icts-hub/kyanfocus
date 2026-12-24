@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { motion } from 'framer-motion';
-import { Shield, Scissors, Download, RotateCcw } from 'lucide-react';
+import { Shield, Scissors, Download, RotateCcw, ChevronDown, ChevronRight } from 'lucide-react';
 import { useKyanStore, type ThemeMode } from '../../store/useKyanStore';
+import { isGitHubSyncConfigured, testGitHubSyncConnection } from '../../lib/githubSync';
 import { testSupabaseConnection } from '../../lib/supabase';
 import { restoreHostsGuardNative } from '../../lib/tauriBridge';
 import { WEB_AI_TARGETS } from '../../lib/aiPrompts';
@@ -18,6 +19,8 @@ export function SettingsSheet() {
     openSheet,
     themeMode,
     setThemeMode,
+    githubSyncConfig,
+    updateGitHubSyncConfig,
     supabaseConfig,
     updateSupabaseConfig,
     webAiUrl,
@@ -33,6 +36,10 @@ export function SettingsSheet() {
   } = useKyanStore();
 
   const [tab, setTab] = useState<SettingsTab>('general');
+  const [ghRepo, setGhRepo] = useState(githubSyncConfig.repo || 'icts-hub/kyanfocus-data');
+  const [ghToken, setGhToken] = useState(githubSyncConfig.token);
+  const [ghBranch, setGhBranch] = useState(githubSyncConfig.branch || 'main');
+  const [showSupabaseOptional, setShowSupabaseOptional] = useState(Boolean(supabaseConfig.url));
   const [url, setUrl] = useState(supabaseConfig.url);
   const [anonKey, setAnonKey] = useState(supabaseConfig.anonKey);
   const [userId, setUserId] = useState(supabaseConfig.userId ?? '');
@@ -50,6 +57,12 @@ export function SettingsSheet() {
       .filter(Boolean);
 
   const handleSave = async () => {
+    const nextGh = {
+      repo: ghRepo.trim() || 'icts-hub/kyanfocus-data',
+      token: ghToken.trim(),
+      branch: ghBranch.trim() || 'main'
+    };
+    updateGitHubSyncConfig(nextGh);
     updateSupabaseConfig({ url, anonKey, userId });
     updateWebAiUrl(aiUrl);
     updateOtaMirrorPrefix(mirror);
@@ -59,7 +72,18 @@ export function SettingsSheet() {
       distractionKeywords: parseCsv(keywordsText)
     });
 
-    if (tab === 'general' && url.trim() && anonKey.trim()) {
+    if (tab === 'general' && isGitHubSyncConfigured(nextGh)) {
+      setTesting(true);
+      const res = await testGitHubSyncConnection(nextGh);
+      setTesting(false);
+      showToast(res.message);
+      if (res.ok) {
+        if (res.defaultBranch && res.defaultBranch !== nextGh.branch) {
+          updateGitHubSyncConfig({ ...nextGh, branch: res.defaultBranch });
+        }
+        void useKyanStore.getState().pullCloudPlanSnapshot(true);
+      }
+    } else if (tab === 'general' && url.trim() && anonKey.trim()) {
       setTesting(true);
       const res = await testSupabaseConnection({ url, anonKey, userId });
       setTesting(false);
@@ -148,32 +172,98 @@ export function SettingsSheet() {
               </div>
             </div>
 
+            {/* Primary Recommended Sync: GitHub Private Data Repo (¥0, Never Pauses) */}
             <div className="kf-surface-card flex flex-col gap-2 p-3.5">
-              <div className="text-[12px] font-medium" style={{ color: 'var(--kf-text-primary)' }}>
-                Supabase 免费层配置（可选，支持电脑触发手机秒锁）
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[12px] font-medium" style={{ color: 'var(--kf-text-primary)' }}>
+                  GitHub 私有数据仓同步（推荐 · ¥0 永不休眠）
+                </span>
+                <span
+                  className="shrink-0 whitespace-nowrap rounded-full px-2 py-0.5 text-[10px]"
+                  style={{
+                    background: isGitHubSyncConfigured({ repo: ghRepo, token: ghToken, branch: ghBranch })
+                      ? 'rgba(0, 122, 255, 0.12)'
+                      : 'var(--kf-fill-control)',
+                    color: isGitHubSyncConfigured({ repo: ghRepo, token: ghToken, branch: ghBranch })
+                      ? 'var(--kf-accent-blue)'
+                      : 'var(--kf-text-tertiary)'
+                  }}
+                >
+                  {isGitHubSyncConfigured({ repo: ghRepo, token: ghToken, branch: ghBranch })
+                    ? '已就绪'
+                    : 'ETag 0 消耗'}
+                </span>
+              </div>
+              <div className="text-[11px]" style={{ color: 'var(--kf-text-tertiary)' }}>
+                仅需在 GitHub 生成单仓 Fine-grained PAT（仅授 Contents 读写），即可替代数据库实现双端计划同步与 6s 手机锁屏。
+              </div>
+              <div className="grid grid-cols-[1fr_92px] gap-2">
+                <input
+                  value={ghRepo}
+                  onChange={(e) => setGhRepo(e.target.value)}
+                  placeholder="owner/kyanfocus-data"
+                  className="rounded-[9px] px-3 py-2 text-[12px] outline-none"
+                  style={{ background: 'var(--kf-fill-control)', color: 'var(--kf-text-primary)' }}
+                />
+                <input
+                  value={ghBranch}
+                  onChange={(e) => setGhBranch(e.target.value)}
+                  placeholder="main"
+                  className="rounded-[9px] px-3 py-2 text-[12px] outline-none"
+                  style={{ background: 'var(--kf-fill-control)', color: 'var(--kf-text-primary)' }}
+                />
               </div>
               <input
-                value={url}
-                onChange={(e) => setUrl(e.target.value)}
-                placeholder="https://<project-ref>.supabase.co"
-                className="rounded-[9px] px-3 py-2 text-[12px] outline-none"
-                style={{ background: 'var(--kf-fill-control)', color: 'var(--kf-text-primary)' }}
-              />
-              <input
                 type="password"
-                value={anonKey}
-                onChange={(e) => setAnonKey(e.target.value)}
-                placeholder="Supabase Anon Public Key"
+                value={ghToken}
+                onChange={(e) => setGhToken(e.target.value)}
+                placeholder="Fine-grained PAT (github_pat_... · 仅限私有数据仓)"
                 className="rounded-[9px] px-3 py-2 text-[12px] outline-none"
                 style={{ background: 'var(--kf-fill-control)', color: 'var(--kf-text-primary)' }}
               />
-              <input
-                value={userId}
-                onChange={(e) => setUserId(e.target.value)}
-                placeholder="User UUID（单用户 RLS 绑定，可选）"
-                className="rounded-[9px] px-3 py-2 text-[12px] outline-none"
-                style={{ background: 'var(--kf-fill-control)', color: 'var(--kf-text-primary)' }}
-              />
+            </div>
+
+            {/* Optional Secondary Sync: Supabase Realtime */}
+            <div className="kf-surface-card flex flex-col gap-2 p-3.5">
+              <button
+                type="button"
+                onClick={() => setShowSupabaseOptional((v) => !v)}
+                className="flex w-full items-center justify-between text-[12px]"
+                style={{ color: 'var(--kf-text-secondary)' }}
+              >
+                <span className="font-medium">备选通道：Supabase Realtime（可选 · 1 秒锁机）</span>
+                {showSupabaseOptional ? (
+                  <ChevronDown className="h-3.5 w-3.5" />
+                ) : (
+                  <ChevronRight className="h-3.5 w-3.5" />
+                )}
+              </button>
+              {showSupabaseOptional && (
+                <>
+                  <input
+                    value={url}
+                    onChange={(e) => setUrl(e.target.value)}
+                    placeholder="https://<project-ref>.supabase.co"
+                    className="rounded-[9px] px-3 py-2 text-[12px] outline-none"
+                    style={{ background: 'var(--kf-fill-control)', color: 'var(--kf-text-primary)' }}
+                  />
+                  <input
+                    type="password"
+                    value={anonKey}
+                    onChange={(e) => setAnonKey(e.target.value)}
+                    placeholder="Supabase Anon Public Key"
+                    className="rounded-[9px] px-3 py-2 text-[12px] outline-none"
+                    style={{ background: 'var(--kf-fill-control)', color: 'var(--kf-text-primary)' }}
+                  />
+                  <input
+                    value={userId}
+                    onChange={(e) => setUserId(e.target.value)}
+                    placeholder="User UUID（单用户 RLS 绑定，可选）"
+                    className="rounded-[9px] px-3 py-2 text-[12px] outline-none"
+                    style={{ background: 'var(--kf-fill-control)', color: 'var(--kf-text-primary)' }}
+                  />
+                </>
+              )}
             </div>
           </>
         )}
@@ -363,7 +453,7 @@ export function SettingsSheet() {
           className="w-full rounded-[12px] py-2.5 text-[14px] font-medium text-white disabled:opacity-60"
           style={{ background: 'var(--kf-accent-blue)' }}
         >
-          {testing ? '正在校验 Supabase 通道…' : '保存设置'}
+          {testing ? '正在校验同步通道…' : '保存设置'}
         </motion.button>
       </div>
     </BottomSheet>

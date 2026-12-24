@@ -9,6 +9,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -38,6 +39,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.kyanfocus.data.GitHubSyncClient
 import com.kyanfocus.data.KyanRepository
 import com.kyanfocus.domain.PlanImportResult
 import com.kyanfocus.domain.PlanImporter
@@ -53,16 +55,20 @@ import com.kyanfocus.ui.theme.LocalKyanColors
 @Composable
 fun PlanImportSheet(
     repository: KyanRepository,
+    gitHubSyncClient: GitHubSyncClient,
     onDismiss: () -> Unit
 ) {
     val colors = LocalKyanColors.current
     val context = LocalContext.current
     val activePlan by repository.activePlan.collectAsState()
+    val settings by repository.settings.collectAsState()
     val tasks by repository.tasks.collectAsState()
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     var tabIndex by remember { mutableIntStateOf(0) }
     var rawText by remember { mutableStateOf("") }
+    var staticUrl by remember(settings.subscribedPlanUrl) { mutableStateOf(settings.subscribedPlanUrl) }
+    var fetchingUrl by remember { mutableStateOf(false) }
     val preview = remember(rawText) {
         if (rawText.isBlank()) null else PlanImporter.parseImportedPlan(rawText)
     }
@@ -101,7 +107,7 @@ fun PlanImportSheet(
                 color = colors.textPrimary
             )
             Text(
-                text = "支持任意院校专业、JSON / Markdown / CSV 导入，变更后自动双端实时同步",
+                text = "支持静态 URL 订阅（GitHub Pages/Raw）、JSON/Markdown/CSV 导入与双端同步",
                 fontSize = 12.sp,
                 color = colors.textTertiary
             )
@@ -186,6 +192,94 @@ fun PlanImportSheet(
                     }
                 }
             } else {
+                // Static Hosting Plan Subscription (GitHub Pages / Raw JSON, Zero Token)
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(colors.bgCard)
+                        .border(0.5.dp, colors.separator, RoundedCornerShape(14.dp))
+                        .padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = "静态托管计划 URL 订阅（GitHub Pages / Raw JSON · 免登录）",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = colors.textPrimary
+                    )
+                    OutlinedTextField(
+                        value = staticUrl,
+                        onValueChange = { staticUrl = it },
+                        placeholder = { Text("https://raw.githubusercontent.com/.../plan.json", fontSize = 12.sp) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        PlanImporter.OFFICIAL_STATIC_PLANS.forEach { preset ->
+                            val selected = staticUrl == preset.url
+                            Text(
+                                text = preset.label,
+                                fontSize = 11.sp,
+                                color = if (selected) colors.accentBlue else colors.textSecondary,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(
+                                        if (selected) colors.accentBlue.copy(alpha = 0.12f)
+                                        else colors.fillControl
+                                    )
+                                    .clickable {
+                                        KyanHaptics.tick(context)
+                                        staticUrl = preset.url
+                                    }
+                                    .padding(horizontal = 10.dp, vertical = 5.dp)
+                            )
+                        }
+                    }
+                    KyanSpringPillButton(
+                        text = if (fetchingUrl) "正在拉取静态计划…" else "拉取并订阅该静态 URL",
+                        primary = true,
+                        enabled = !fetchingUrl && staticUrl.isNotBlank(),
+                        onClick = {
+                            fetchingUrl = true
+                            gitHubSyncClient.fetchStaticPlanUrlAsync(
+                                rawUrl = staticUrl,
+                                mirrorPrefix = settings.otaMirrorPrefix
+                            ) { ok, bodyOrErr ->
+                                fetchingUrl = false
+                                if (!ok) {
+                                    Toast.makeText(context, bodyOrErr, Toast.LENGTH_LONG).show()
+                                } else {
+                                    when (val parsed = PlanImporter.parseImportedPlan(bodyOrErr)) {
+                                        is PlanImportResult.Success -> {
+                                            repository.updateSettings(
+                                                settings.copy(subscribedPlanUrl = staticUrl.trim()),
+                                                triggerSync = false
+                                            )
+                                            repository.applyImportedPlan(parsed.profile, parsed.tasks, pushToCloud = true)
+                                            Toast.makeText(
+                                                context,
+                                                "已订阅并导入「${parsed.profile.planName}」",
+                                                Toast.LENGTH_SHORT
+                                            ).show()
+                                            onDismiss()
+                                        }
+                                        is PlanImportResult.Error -> {
+                                            Toast.makeText(context, parsed.message, Toast.LENGTH_LONG).show()
+                                        }
+                                    }
+                                }
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)

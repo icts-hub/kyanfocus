@@ -13,6 +13,7 @@ import {
   checkMathRatioGuardrail,
   scheduleNextMistakeReview,
   evaluateLowFrictionTrigger,
+  parseImportedSyllabus,
   addDays,
   diffDays,
   type DailyPlan,
@@ -25,6 +26,14 @@ import {
   type SubjectCode,
   type SyllabusDocument
 } from '@scheduler';
+import {
+  fetchStaticPlanFromUrl,
+  isGitHubSyncConfigured,
+  pullGitHubSyncStateIfModified,
+  pushGitHubFocusLock,
+  pushGitHubSyncState,
+  type GitHubSyncConfig
+} from '../lib/githubSync';
 import {
   pullPlanProfileOnce,
   pushFocusSessionOptimistic,
@@ -204,6 +213,8 @@ interface KyanStoreState {
   otaChecking: boolean;
 
   // Integrations (Zero-cost)
+  githubSyncConfig: GitHubSyncConfig;
+  subscribedPlanUrl: string;
   supabaseConfig: SupabaseConfig;
   syncStatus: 'local_only' | 'synced' | 'syncing' | 'error';
   webAiUrl: string;
@@ -226,6 +237,10 @@ interface KyanStoreState {
   getFullSchedule: () => FullSchedule;
   getSelectedDayPlan: () => DailyPlan;
   importActiveSyllabus: (syllabus: SyllabusDocument, resetProgress?: boolean) => void;
+  importPlanFromStaticUrl: (
+    url: string,
+    resetProgress?: boolean
+  ) => Promise<{ ok: boolean; error?: string }>;
   pushCloudPlanSnapshot: () => Promise<void>;
   pullCloudPlanSnapshot: (silent?: boolean) => Promise<void>;
   applyRemotePlanProfile: (row: RemotePlanProfileRow) => void;
@@ -253,6 +268,8 @@ interface KyanStoreState {
   saveEnergyLog: (entry: EnergyLogEntry) => void;
 
   // Settings
+  updateGitHubSyncConfig: (cfg: GitHubSyncConfig) => void;
+  updateSubscribedPlanUrl: (url: string) => void;
   updateSupabaseConfig: (cfg: SupabaseConfig) => void;
   updateWebAiUrl: (url: string) => void;
   updateOtaMirrorPrefix: (prefix: string) => void;
@@ -511,6 +528,12 @@ export const useKyanStore = create<KyanStoreState>()(
       otaInfo: null,
       otaChecking: false,
 
+      githubSyncConfig: {
+        repo: 'icts-hub/kyanfocus-data',
+        token: '',
+        branch: 'main'
+      },
+      subscribedPlanUrl: '',
       supabaseConfig: { url: '', anonKey: '', userId: '' },
       syncStatus: 'local_only',
       webAiUrl: 'https://gemini.google.com/app',
@@ -700,12 +723,33 @@ export const useKyanStore = create<KyanStoreState>()(
         void get().pushCloudPlanSnapshot();
       },
 
+      importPlanFromStaticUrl: async (url, resetProgress = true) => {
+        const s = get();
+        const fetched = await fetchStaticPlanFromUrl(url, s.otaMirrorPrefix);
+        if (!fetched.ok || !fetched.text) {
+          s.showToast(fetched.error ?? '静态计划拉取失败');
+          return { ok: false, error: fetched.error };
+        }
+        const parsed = parseImportedSyllabus(fetched.text);
+        if (!parsed.ok) {
+          s.showToast(parsed.error);
+          return { ok: false, error: parsed.error };
+        }
+        set({ subscribedPlanUrl: url.trim() });
+        get().importActiveSyllabus(parsed.syllabus, resetProgress);
+        return { ok: true };
+      },
+
       pushCloudPlanSnapshot: async () => {
         const s = get();
-        if (!s.supabaseConfig.url || !s.supabaseConfig.anonKey || !s.supabaseConfig.userId) return;
+        const hasGh = isGitHubSyncConfigured(s.githubSyncConfig);
+        const hasSb = Boolean(s.supabaseConfig.url && s.supabaseConfig.anonKey && s.supabaseConfig.userId);
+        if (!hasGh && !hasSb) return;
+
         set({ syncStatus: 'syncing' });
         const syl = s.activeSyllabus ?? (syllabusData as unknown as SyllabusDocument);
-        const res = await pushPlanProfileOptimistic(s.supabaseConfig, {
+        const nowIso = new Date().toISOString();
+        const payload = {
           plan_id: syl.planId ?? 'custom-plan',
           plan_name: syl.planName ?? `${syl.profile.targetUniversity} · ${syl.profile.targetSchool}`,
           target_university: syl.profile.targetUniversity,
@@ -721,14 +765,36 @@ export const useKyanStore = create<KyanStoreState>()(
             ...m,
             imageDataUrl: null // keep cloud JSON lightweight
           })),
-          updated_by: 'desktop_win'
-        });
+          updated_by: 'desktop_win' as const
+        };
 
-        if (res.synced) {
+        let anySynced = false;
+        let syncedAt = nowIso;
+
+        if (hasGh) {
+          const ghRes = await pushGitHubSyncState(s.githubSyncConfig, {
+            ...payload,
+            updated_at: nowIso
+          });
+          if (ghRes.synced) {
+            anySynced = true;
+            syncedAt = ghRes.updatedAt ?? nowIso;
+          }
+        }
+
+        if (hasSb) {
+          const sbRes = await pushPlanProfileOptimistic(s.supabaseConfig, payload);
+          if (sbRes.synced) {
+            anySynced = true;
+            syncedAt = sbRes.updatedAt ?? syncedAt;
+          }
+        }
+
+        if (anySynced) {
           set({
             syncStatus: 'synced',
-            lastSyncedAt: res.updatedAt ?? new Date().toISOString(),
-            planUpdatedAt: res.updatedAt ?? new Date().toISOString()
+            lastSyncedAt: syncedAt,
+            planUpdatedAt: syncedAt
           });
         } else {
           set({ syncStatus: 'error' });
@@ -737,10 +803,50 @@ export const useKyanStore = create<KyanStoreState>()(
 
       pullCloudPlanSnapshot: async (silent = false) => {
         const s = get();
-        if (!s.supabaseConfig.url || !s.supabaseConfig.anonKey || !s.supabaseConfig.userId) {
-          if (!silent) s.showToast('请先在设置中填写 Supabase 配置或导入配对码以开启双端同步');
+        const hasGh = isGitHubSyncConfigured(s.githubSyncConfig);
+        const hasSb = Boolean(s.supabaseConfig.url && s.supabaseConfig.anonKey && s.supabaseConfig.userId);
+
+        if (!hasGh && !hasSb) {
+          if (!silent) s.showToast('请先在设置中配置 GitHub 私有仓同步（推荐）或粘贴配对码');
           return;
         }
+
+        if (hasGh) {
+          if (!silent) set({ syncStatus: 'syncing' });
+          const res = await pullGitHubSyncStateIfModified(s.githubSyncConfig, !silent);
+          if (!res.ok) {
+            set({ syncStatus: 'error' });
+            if (!silent) s.showToast(`GitHub 同步失败：${res.error ?? '请检查仓库名与 Token 权限'}`);
+            return;
+          }
+          if (res.notModified) {
+            set({ syncStatus: 'synced' });
+            return;
+          }
+          if (res.missing) {
+            await s.pushCloudPlanSnapshot();
+            if (!silent) s.showToast('已首次初始化私有数据仓 sync-state.json，手机端可即时同步');
+            return;
+          }
+          if (res.snapshot) {
+            const remoteTs = Date.parse(res.snapshot.updated_at || '');
+            const localTs = Date.parse(s.planUpdatedAt || '');
+            if (!localTs || remoteTs > localTs) {
+              s.applyRemotePlanProfile({
+                user_id: 'github-sync',
+                ...res.snapshot
+              });
+              if (!silent) s.showToast(`已从 GitHub 私有仓拉取最新计划「${res.snapshot.plan_name}」`);
+            } else if (!silent) {
+              await s.pushCloudPlanSnapshot();
+              s.showToast('本地为最新版本，已同步写入 GitHub 私有仓');
+            } else {
+              set({ syncStatus: 'synced' });
+            }
+          }
+          return;
+        }
+
         set({ syncStatus: 'syncing' });
         const res = await pullPlanProfileOnce(s.supabaseConfig);
         if (!res.ok) {
@@ -759,7 +865,6 @@ export const useKyanStore = create<KyanStoreState>()(
             if (!silent) s.showToast('本地为最新版本，已同步推送至云端供手机端拉取');
           }
         } else {
-          // Remote has no snapshot yet -> seed cloud from current desktop plan!
           await s.pushCloudPlanSnapshot();
           if (!silent) s.showToast('已将当前完整计划与进度首次推送至云端，手机端可即时同步');
         }
@@ -998,6 +1103,23 @@ export const useKyanStore = create<KyanStoreState>()(
           });
         }
 
+        if (isGitHubSyncConfigured(get().githubSyncConfig)) {
+          const endsAt = new Date(Date.now() + Math.max(60, Math.round(minutes * 60)) * 1000).toISOString();
+          void pushGitHubFocusLock(get().githubSyncConfig, {
+            active: true,
+            origin: 'desktop_win',
+            sessionId,
+            subject,
+            taskTitle: title,
+            plannedMinutes: minutes,
+            startedAt,
+            endsAt,
+            updatedAt: startedAt
+          }).then((r) => {
+            if (r.synced) set({ syncStatus: 'synced' });
+          });
+        }
+
         void pushFocusSessionOptimistic(get().supabaseConfig, {
           id: sessionId,
           planDate,
@@ -1109,6 +1231,21 @@ export const useKyanStore = create<KyanStoreState>()(
 
         void stopFocusGuard();
 
+        if (isGitHubSyncConfigured(s.githubSyncConfig)) {
+          void pushGitHubFocusLock(s.githubSyncConfig, {
+            active: false,
+            origin: 'desktop_win',
+            sessionId: record.id,
+            subject: record.subject,
+            taskTitle: record.taskTitle,
+            plannedMinutes: record.plannedMinutes,
+            startedAt: record.startedAt,
+            endsAt: endedAt,
+            updatedAt: endedAt
+          });
+        }
+        void get().pushCloudPlanSnapshot();
+
         void pushFocusSessionOptimistic(s.supabaseConfig, {
           id: record.id,
           planDate: record.planDate,
@@ -1217,11 +1354,27 @@ export const useKyanStore = create<KyanStoreState>()(
         get().showToast(`${entry.date} 精力与复盘记录已保存`);
       },
 
+      updateGitHubSyncConfig: (githubSyncConfig) =>
+        set((prev) => ({
+          githubSyncConfig,
+          syncStatus:
+            isGitHubSyncConfigured(githubSyncConfig) ||
+            (prev.supabaseConfig.url && prev.supabaseConfig.anonKey)
+              ? 'synced'
+              : 'local_only'
+        })),
+
+      updateSubscribedPlanUrl: (subscribedPlanUrl) => set({ subscribedPlanUrl }),
+
       updateSupabaseConfig: (supabaseConfig) =>
-        set({
+        set((prev) => ({
           supabaseConfig,
-          syncStatus: supabaseConfig.url && supabaseConfig.anonKey ? 'synced' : 'local_only'
-        }),
+          syncStatus:
+            isGitHubSyncConfigured(prev.githubSyncConfig) ||
+            (supabaseConfig.url && supabaseConfig.anonKey)
+              ? 'synced'
+              : 'local_only'
+        })),
 
       updateWebAiUrl: (webAiUrl) => set({ webAiUrl }),
       updateOtaMirrorPrefix: (otaMirrorPrefix) => set({ otaMirrorPrefix }),
@@ -1464,6 +1617,8 @@ export const useKyanStore = create<KyanStoreState>()(
         energyLogs: state.energyLogs,
         violations: state.violations,
         guardConfig: state.guardConfig,
+        githubSyncConfig: state.githubSyncConfig,
+        subscribedPlanUrl: state.subscribedPlanUrl,
         supabaseConfig: state.supabaseConfig,
         webAiUrl: state.webAiUrl,
         otaMirrorPrefix: state.otaMirrorPrefix
