@@ -1,0 +1,109 @@
+@import "tailwindcss";
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+@import "../../../../packages/design-tokens/dist/tokens.css";
+
+@layer base {
+  *, *::before, *::after {
+    box-sizing: border-box;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  html, body, #root {
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    background-color: var(--kf-bg-canvas);
+    color: var(--kf-text-primary);
+    font-family: var(--kf-font-ui);
+    font-size: var(--kf-text-body-size);
+    line-height: 1.45;
+    overflow: hidden;
+    user-select: none;
+  }
+
+  input, textarea {
+    user-select: text;
+    font-family: inherit;
+  }
+}
+
+/* Unified Apple HIG Surfaces — 95% monochrome neutral + subtle ambient elevation */
+.kf-surface-card {
+  background: var(--kf-bg-card);
+  border-radius: var(--kf-radius-card);
+  border: 0.5px solid rgba(0, 0, 0, 0.05);
+  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.03);
+}
+
+[data-theme="dark"] .kf-surface-card {
+  border-color: rgba(255, 255, 255, 0.07);
+  box-shadow: none;
+}
+
+.kf-sidebar {
+  background: var(--kf-bg-sidebar);
+  border-right: 0.5px solid rgba(0, 0, 0, 0.06);
+}
+
+[data-theme="dark"] .kf-sidebar {
+  border-right-color: rgba(255, 255, 255, 0.07);
+}
+
+.kf-hairline {
+  height: 0.5px;
+  background: rgba(0, 0, 0, 0.06);
+}
+
+[data-theme="dark"] .kf-hairline {
+  background: rgba(255, 255, 255, 0.07);
+}
+
+.kf-island {
+  background: var(--kf-island-bg);
+  border: 0.75px solid rgba(255, 255, 255, 0.12);
+  box-shadow: 0 14px 36px -6px rgba(0, 0, 0, 0.28);
+}
+
+.kf-island-warning {
+  border-color: rgba(255, 159, 10, 0.65);
+}
+
+.kf-island-drag {
+  border-color: rgba(10, 132, 255, 0.55);
+}
+
+/* Custom ultra-thin Apple overlay scrollbars */
+.kf-scroll {
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(142, 142, 147, 0.28) transparent;
+}
+.kf-scroll::-webkit-scrollbar {
+  width: 6px;
+}
+.kf-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+.kf-scroll::-webkit-scrollbar-thumb {
+  background: rgba(142, 142, 147, 0.28);
+  border-radius: 9999px;
+}
+.kf-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(142, 142, 147, 0.45);
+}
+
+/* Custom drag handle region for borderless Tauri titlebar */
+[data-tauri-drag-region] {
+  -webkit-app-region: drag;
+}
+.no-drag {
+  -webkit-app-region: no-drag;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

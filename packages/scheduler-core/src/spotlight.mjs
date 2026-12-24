@@ -93,7 +93,7 @@ function detectSubject(text) {
 }
 
 export function searchFormulas(query) {
-  const q = query.trim().toLowerCase();
+  const q = query.trim().replace(/^(?:搜|搜索|查|公式)\s+/, '').toLowerCase();
   if (!q) return [];
   return BUILTIN_FORMULA_CARDS.filter((card) => {
     const haystack = `${card.title} ${card.formula} ${card.note} ${card.keywords.join(' ')}`.toLowerCase();

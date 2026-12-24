@@ -1,0 +1,144 @@
+import { useEffect, useMemo } from 'react';
+import { motion, AnimatePresence } from 'framer-motion';
+import { useKyanStore, computeDashboardMetrics } from './store/useKyanStore';
+import { listenSpotlightEvent, setNativeVibrancy } from './lib/tauriBridge';
+import { Sidebar } from './components/Sidebar';
+import { TodayDashboard } from './components/TodayDashboard';
+import { PlannerView } from './components/PlannerView';
+import { MistakesView } from './components/MistakesView';
+import { ReviewView } from './components/ReviewView';
+import { DynamicIsland } from './components/DynamicIsland';
+import { SpotlightModal } from './components/SpotlightModal';
+import { MistakeSheet } from './components/sheets/MistakeSheet';
+import { ThoughtDumpSheet } from './components/sheets/ThoughtDumpSheet';
+import { MicroStartSheet } from './components/sheets/MicroStartSheet';
+import { RolloverSheet } from './components/sheets/RolloverSheet';
+import { SettingsSheet } from './components/sheets/SettingsSheet';
+import { IOS_SPRING } from './lib/motion';
+
+function getDiurnalBucket(): { key: 'morning' | 'afternoon' | 'night'; label: string } {
+  const h = new Date().getHours();
+  if (h >= 5 && h < 12) return { key: 'morning', label: '晨间色温' };
+  if (h >= 12 && h < 19) return { key: 'afternoon', label: '午后色温' };
+  return { key: 'night', label: '深夜色温' };
+}
+
+export function App() {
+  const store = useKyanStore();
+  const {
+    activeTab,
+    themeMode,
+    activeFocus,
+    breakCountdownSeconds,
+    tickFocusSecond,
+    setSpotlightOpen,
+    spotlightOpen,
+    toastMessage
+  } = store;
+
+  const diurnal = useMemo(() => getDiurnalBucket(), []);
+  const { dayPlan, dayStatus, lag, mathGuard } = computeDashboardMetrics(store);
+
+  // Sync HTML data-theme & diurnal attributes + Windows 11 native Mica/Acrylic vibrancy
+  useEffect(() => {
+    const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+    const resolvedDark = themeMode === 'dark' || (themeMode === 'system' && prefersDark);
+    document.documentElement.setAttribute('data-theme', resolvedDark ? 'dark' : 'light');
+    document.documentElement.setAttribute('data-diurnal', diurnal.key);
+    void setNativeVibrancy(resolvedDark);
+  }, [themeMode, diurnal.key]);
+
+  // 1 Hz timer tick for active focus or break countdown
+  useEffect(() => {
+    if (!activeFocus && breakCountdownSeconds <= 0) return;
+    const id = window.setInterval(() => tickFocusSecond(), 1000);
+    return () => window.clearInterval(id);
+  }, [activeFocus, breakCountdownSeconds, tickFocusSecond]);
+
+  // Global Alt + Space (and Ctrl + K) Spotlight launcher + Tauri tray listener
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.altKey && e.code === 'Space') || ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k')) {
+        e.preventDefault();
+        setSpotlightOpen(!spotlightOpen);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    let unlisten: (() => void) | undefined;
+    void listenSpotlightEvent(() => setSpotlightOpen(true)).then((fn) => {
+      unlisten = fn;
+    });
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      unlisten?.();
+    };
+  }, [setSpotlightOpen, spotlightOpen]);
+
+  const pendingCoreCount = dayPlan.tasks.filter(
+    (t) => t.tier === 'core' && t.status !== 'completed'
+  ).length;
+  const dueMistakeCount = dayPlan.tasks.filter(
+    (t) => t.tier === 'ebbinghaus' && t.status !== 'completed'
+  ).length;
+
+  return (
+    <div className="relative flex h-full w-full overflow-hidden">
+      {/* Persistent Top-Center Dynamic Island 2.0 */}
+      <DynamicIsland />
+
+      {/* Left Vibrancy Sidebar (232px) */}
+      <Sidebar
+        daysUntilExam={dayPlan.daysUntilExam}
+        phaseName={dayPlan.phaseName}
+        dayIndex={dayPlan.dayIndex}
+        pendingCoreCount={pendingCoreCount}
+        dueMistakeCount={dueMistakeCount}
+        upcomingMilestones={dayPlan.upcomingMilestones}
+      />
+
+      {/* Main Content Workspace */}
+      <main className="flex h-full min-w-0 flex-1 flex-col overflow-hidden">
+        {activeTab === 'today' && (
+          <TodayDashboard
+            dayPlan={dayPlan}
+            dayStatus={dayStatus}
+            lagAlerts={lag.alerts}
+            mathGuard={mathGuard}
+            diurnalLabel={diurnal.label}
+          />
+        )}
+        {activeTab === 'planner' && <PlannerView />}
+        {activeTab === 'mistakes' && <MistakesView />}
+        {activeTab === 'review' && <ReviewView />}
+      </main>
+
+      {/* Spotlight Local Command Bar (Alt + Space) */}
+      <SpotlightModal />
+
+      {/* 5 Apple HIG Bottom Sheets */}
+      <MistakeSheet />
+      <ThoughtDumpSheet />
+      <MicroStartSheet />
+      <RolloverSheet />
+      <SettingsSheet />
+
+      {/* Whisper-quiet Floating Toast */}
+      <AnimatePresence>
+        {toastMessage && (
+          <motion.div
+            initial={{ opacity: 0, y: 16, scale: 0.96 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 12, scale: 0.96 }}
+            transition={IOS_SPRING}
+            className="pointer-events-none fixed bottom-6 left-1/2 z-50 -translate-x-1/2 rounded-full px-4 py-2 text-[12px] font-medium text-white shadow-lg"
+            style={{ background: 'rgba(15, 15, 18, 0.92)' }}
+          >
+            {toastMessage}
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
+  );
+}
+
+export default App;
