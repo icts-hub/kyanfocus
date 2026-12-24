@@ -1,0 +1,52 @@
+# Dependencies & Package Managers
+node_modules/
+.pnpm-store/
+.yarn/
+
+# Build Outputs & Caches
+dist/
+build/
+out/
+.vite/
+.turbo/
+*.tsbuildinfo
+!packages/design-tokens/dist/
+
+# Rust / Tauri
+target/
+**/src-tauri/target/
+**/src-tauri/gen/schemas/
+
+# Android / Gradle
+.gradle/
+**/build/
+local.properties
+*.apk
+*.aab
+*.ap_
+*.dex
+.idea/
+*.iml
+
+# Signing Keys, Keystores & Secrets (NEVER COMMIT)
+*.jks
+*.keystore
+*.key
+*.pem
+*.p12
+*.mobileprovision
+tauri.key
+tauri.key.pub
+.env
+.env.*
+!.env.example
+
+# OS / Editor Artifacts
+.DS_Store
+Thumbs.db
+Desktop.ini
+*.log
+npm-debug.log*
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json

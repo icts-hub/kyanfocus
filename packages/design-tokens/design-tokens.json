@@ -1,0 +1,199 @@
+{
+  "$schema": "https://design-tokens.github.io/community-group/format/",
+  "meta": {
+    "project": "KyanFocus",
+    "version": "1.0.0",
+    "designSystem": "Apple HIG (iOS / macOS Restraint)",
+    "figmaFileKey": "X13qQAAUbgKeb9ib04UbnH",
+    "figmaFileUrl": "https://www.figma.com/design/X13qQAAUbgKeb9ib04UbnH",
+    "figmaPages": {
+      "tokensAndComponents": "0:1",
+      "todayDashboardAndDynamicIsland": "5:2",
+      "screenTimeBlockerAndBottomSheets": "5:3"
+    },
+    "figmaCoreFrames": {
+      "todayDashboardLight": "8:8",
+      "todayDashboardDark": "8:152",
+      "todayDashboardMobileEmpty": "8:301",
+      "focusAndDynamicIsland": "8:313",
+      "screenTimeBlockerLight": "9:5",
+      "screenTimeBlockerDark": "9:31",
+      "bottomSheetDrawerSet": "9:57"
+    },
+    "forbiddenPatterns": [
+      "large-neon-glow-shadows",
+      "cyber-gradient-cards",
+      "decorative-heavy-borders",
+      "linear-easing-transitions",
+      "proportional-numerals-on-timers"
+    ]
+  },
+  "primitives": {
+    "neutral": {
+      "white": "#FFFFFF",
+      "black": "#000000",
+      "gray50": "#F2F2F7",
+      "gray100": "#E5E5EA",
+      "gray200": "#D1D1D6",
+      "gray300": "#C7C7CC",
+      "gray400": "#AEAEB2",
+      "gray500": "#8E8E93",
+      "gray600": "#636366",
+      "gray700": "#48484A",
+      "gray800": "#2C2C2E",
+      "gray900": "#1C1C1E",
+      "gray950": "#121214"
+    },
+    "system": {
+      "blueLight": "#007AFF",
+      "blueDark": "#0A84FF",
+      "indigoLight": "#5856D6",
+      "indigoDark": "#5E5CE6",
+      "greenLight": "#34C759",
+      "greenDark": "#30D158",
+      "amberLight": "#FF9500",
+      "amberDark": "#FF9F0A",
+      "redLight": "#FF3B30",
+      "redDark": "#FF453A"
+    },
+    "surface": {
+      "islandBlack": "#0A0A0C",
+      "glassLight": "rgba(255, 255, 255, 0.72)",
+      "glassDark": "rgba(28, 28, 30, 0.74)",
+      "blockerLight": "rgba(242, 242, 247, 0.80)",
+      "blockerDark": "rgba(0, 0, 0, 0.80)",
+      "separatorLight": "rgba(60, 60, 67, 0.14)",
+      "separatorDark": "rgba(84, 84, 88, 0.36)",
+      "fillControlLight": "rgba(120, 120, 128, 0.14)",
+      "fillControlDark": "rgba(120, 120, 128, 0.32)"
+    },
+    "diurnal": {
+      "morningCanvasLight": "#F6F4EF",
+      "morningTint": "rgba(255, 246, 232, 0.35)",
+      "afternoonCanvasLight": "#F2F2F7",
+      "afternoonTint": "rgba(242, 242, 247, 0.0)",
+      "nightCanvasDark": "#000000",
+      "nightTint": "rgba(10, 13, 24, 0.45)"
+    }
+  },
+  "semantic": {
+    "light": {
+      "bgCanvas": "{primitives.neutral.gray50}",
+      "bgCard": "{primitives.neutral.white}",
+      "bgElevated": "{primitives.neutral.white}",
+      "bgGlass": "{primitives.surface.glassLight}",
+      "bgBlocker": "{primitives.surface.blockerLight}",
+      "fillControl": "{primitives.surface.fillControlLight}",
+      "textPrimary": "{primitives.neutral.black}",
+      "textSecondary": "{primitives.neutral.gray600}",
+      "textTertiary": "{primitives.neutral.gray500}",
+      "separator": "{primitives.surface.separatorLight}",
+      "ringTrack": "{primitives.neutral.gray100}",
+      "accentBlue": "{primitives.system.blueLight}",
+      "accentIndigo": "{primitives.system.indigoLight}",
+      "accentGreen": "{primitives.system.greenLight}",
+      "accentAmber": "{primitives.system.amberLight}",
+      "accentRed": "{primitives.system.redLight}",
+      "islandBg": "{primitives.surface.islandBlack}"
+    },
+    "dark": {
+      "bgCanvas": "{primitives.neutral.black}",
+      "bgCard": "{primitives.neutral.gray900}",
+      "bgElevated": "{primitives.neutral.gray800}",
+      "bgGlass": "{primitives.surface.glassDark}",
+      "bgBlocker": "{primitives.surface.blockerDark}",
+      "fillControl": "{primitives.surface.fillControlDark}",
+      "textPrimary": "{primitives.neutral.white}",
+      "textSecondary": "{primitives.neutral.gray400}",
+      "textTertiary": "{primitives.neutral.gray500}",
+      "separator": "{primitives.surface.separatorDark}",
+      "ringTrack": "{primitives.neutral.gray800}",
+      "accentBlue": "{primitives.system.blueDark}",
+      "accentIndigo": "{primitives.system.indigoDark}",
+      "accentGreen": "{primitives.system.greenDark}",
+      "accentAmber": "{primitives.system.amberDark}",
+      "accentRed": "{primitives.system.redDark}",
+      "islandBg": "{primitives.surface.islandBlack}"
+    },
+    "subjects": {
+      "math1": {
+        "label": "数学一",
+        "ringSlot": "outer",
+        "colorToken": "accentBlue"
+      },
+      "mech841": {
+        "label": "841 机械原理",
+        "ringSlot": "middle",
+        "colorToken": "accentIndigo"
+      },
+      "english1": {
+        "label": "英语一",
+        "ringSlot": "inner",
+        "colorToken": "accentGreen"
+      },
+      "politics": {
+        "label": "政治",
+        "ringSlot": "auxiliary",
+        "colorToken": "accentAmber"
+      }
+    }
+  },
+  "spacing": {
+    "xs": 4,
+    "sm": 8,
+    "md": 12,
+    "lg": 16,
+    "xl": 20,
+    "xxl": 24,
+    "xxxl": 32
+  },
+  "radius": {
+    "sm": 8,
+    "md": 12,
+    "card": 16,
+    "cardLarge": 18,
+    "sheet": 20,
+    "island": 30,
+    "pill": 9999
+  },
+  "stroke": {
+    "hairline": 0.5,
+    "standard": 1,
+    "warning": 1.5
+  },
+  "materials": {
+    "glassBackdropFilter": "blur(24px) saturate(180%)",
+    "glassBlurPx": 24,
+    "glassSaturatePercent": 180,
+    "desktopNativeMaterial": "mica_or_acrylic",
+    "islandShadow": "0 10px 28px -4px rgba(0, 0, 0, 0.24)",
+    "sheetShadow": "0 12px 32px -4px rgba(0, 0, 0, 0.14)",
+    "segmentedPillShadow": "0 1px 3px rgba(0, 0, 0, 0.08)"
+  },
+  "typography": {
+    "fontFamilyUi": "-apple-system, BlinkMacSystemFont, \"SF Pro Text\", \"SF Pro Display\", \"PingFang SC\", \"Microsoft YaHei UI\", \"Noto Sans SC\", \"Inter\", sans-serif",
+    "fontFamilyNumeric": "\"SF Pro Display\", \"SF Pro Text\", \"Inter\", -apple-system, BlinkMacSystemFont, sans-serif",
+    "numericVariant": "tabular-nums",
+    "scale": {
+      "largeTitle": { "size": 34, "lineHeight": 41, "weight": 700, "letterSpacing": -0.4 },
+      "title2": { "size": 22, "lineHeight": 28, "weight": 700, "letterSpacing": -0.2 },
+      "headline": { "size": 17, "lineHeight": 22, "weight": 600, "letterSpacing": -0.2 },
+      "body": { "size": 15, "lineHeight": 21, "weight": 400, "letterSpacing": 0 },
+      "subheadline": { "size": 13, "lineHeight": 18, "weight": 400, "letterSpacing": 0 },
+      "caption": { "size": 12, "lineHeight": 16, "weight": 400, "letterSpacing": 0 },
+      "timerHero": { "size": 44, "lineHeight": 52, "weight": 700, "letterSpacing": -0.8 },
+      "timerNumeric": { "size": 17, "lineHeight": 22, "weight": 600, "letterSpacing": 0 }
+    }
+  },
+  "motion": {
+    "spring": {
+      "stiffness": 400,
+      "damping": 30,
+      "mass": 1,
+      "composeDampingRatio": 0.75
+    },
+    "pressScale": 0.97,
+    "islandWarningShakePx": 4,
+    "allowLinearTransitions": false
+  }
+}

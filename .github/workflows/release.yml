@@ -1,0 +1,180 @@
+name: Release KyanFocus (Windows + Android OTA)
+
+on:
+  push:
+    tags:
+      - 'v*.*.*'
+
+permissions:
+  contents: write
+
+env:
+  TARGET_RELEASE_REPO: ${{ vars.RELEASE_REPO || github.repository }}
+
+jobs:
+  verify-core:
+    name: Verify Design Tokens & Scheduler Core
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Verify design tokens parity
+        run: npm run tokens:verify
+
+      - name: Run scheduler-core unit tests
+        run: npm run test:scheduler
+
+  release-windows:
+    name: Build & Sign Windows (Tauri v2)
+    needs: verify-core
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Check desktop app readiness
+        id: check_desktop
+        shell: pwsh
+        run: |
+          if (Test-Path "apps/desktop/src-tauri/tauri.conf.json") {
+            echo "ready=true" >> $env:GITHUB_OUTPUT
+          } else {
+            echo "ready=false" >> $env:GITHUB_OUTPUT
+          }
+
+      - name: Setup Node.js
+        if: steps.check_desktop.outputs.ready == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Setup Rust stable
+        if: steps.check_desktop.outputs.ready == 'true'
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust cargo artifacts
+        if: steps.check_desktop.outputs.ready == 'true'
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: apps/desktop/src-tauri -> target
+
+      - name: Install workspace dependencies & compile tokens
+        if: steps.check_desktop.outputs.ready == 'true'
+        run: |
+          npm ci
+          npm run tokens:build
+
+      - name: Build & Publish Tauri v2 Installer + latest.json
+        if: steps.check_desktop.outputs.ready == 'true'
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.RELEASE_REPO_TOKEN || secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        with:
+          projectPath: apps/desktop
+          tagName: ${{ github.ref_name }}
+          releaseName: "KyanFocus ${{ github.ref_name }}"
+          releaseBody: "KyanFocus ${{ github.ref_name }} — Windows 11 & Android OTA Release."
+          releaseDraft: false
+          prerelease: false
+          owner: ${{ env.TARGET_RELEASE_REPO != github.repository && split(env.TARGET_RELEASE_REPO, '/')[0] || github.repository_owner }}
+          repo: ${{ env.TARGET_RELEASE_REPO != github.repository && split(env.TARGET_RELEASE_REPO, '/')[1] || github.event.repository.name }}
+
+  release-android:
+    name: Build & Sign Android APK + android-latest.json
+    needs: verify-core
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Check Android app readiness
+        id: check_android
+        run: |
+          if [ -f "apps/android/gradlew" ]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Setup JDK 17
+        if: steps.check_android.outputs.ready == 'true'
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Setup Android SDK
+        if: steps.check_android.outputs.ready == 'true'
+        uses: android-actions/setup-android@v3
+
+      - name: Decode Android Keystore from Secret
+        if: steps.check_android.outputs.ready == 'true'
+        run: |
+          echo "${{ secrets.ANDROID_KEYSTORE_BASE64 }}" | base64 -d > apps/android/app/kyanfocus-release.jks
+
+      - name: Build Signed Release APK
+        if: steps.check_android.outputs.ready == 'true'
+        working-directory: apps/android
+        env:
+          ANDROID_KEYSTORE_PATH: kyanfocus-release.jks
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleRelease --no-daemon
+
+      - name: Compute SHA-256 & Generate android-latest.json
+        if: steps.check_android.outputs.ready == 'true'
+        shell: bash
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          VERSION_NAME="${TAG#v}"
+          APK_SRC=$(find apps/android/app/build/outputs/apk/release -name "*.apk" | head -n 1)
+          APK_NAME="KyanFocus-${TAG}-android.apk"
+          mkdir -p release-assets
+          cp "$APK_SRC" "release-assets/${APK_NAME}"
+          SHA256=$(sha256sum "release-assets/${APK_NAME}" | awk '{print $1}')
+          VERSION_CODE=$(grep -oP 'versionCode\s*=\s*\K\d+' apps/android/app/build.gradle.kts | head -n 1)
+          CHANGELOG=$(git log -n 5 --pretty=format:"- %s" || echo "- Release ${TAG}")
+          APK_URL="https://github.com/${TARGET_RELEASE_REPO}/releases/download/${TAG}/${APK_NAME}"
+
+          node -e '
+            const fs = require("fs");
+            const manifest = {
+              versionCode: Number(process.env.VERSION_CODE),
+              versionName: process.env.VERSION_NAME,
+              tag: process.env.TAG,
+              publishedAt: new Date().toISOString(),
+              changelog: process.env.CHANGELOG,
+              apkUrl: process.env.APK_URL,
+              sha256: process.env.SHA256
+            };
+            fs.writeFileSync("release-assets/android-latest.json", JSON.stringify(manifest, null, 2) + "\n");
+          '
+        env:
+          TAG: ${{ github.ref_name }}
+
+      - name: Cleanup decoded keystore
+        if: always() && steps.check_android.outputs.ready == 'true'
+        run: rm -f apps/android/app/kyanfocus-release.jks
+
+      - name: Upload Android APK & android-latest.json to GitHub Release
+        if: steps.check_android.outputs.ready == 'true'
+        uses: softprops/action-gh-release@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.RELEASE_REPO_TOKEN || secrets.GITHUB_TOKEN }}
+        with:
+          repository: ${{ env.TARGET_RELEASE_REPO }}
+          tag_name: ${{ github.ref_name }}
+          files: |
+            release-assets/*.apk
+            release-assets/android-latest.json

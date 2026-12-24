@@ -1,0 +1,21 @@
+{
+  "name": "kyanfocus",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "KyanFocus — 2028 西电机电考研跨端（Windows 11 + Android）高权限零持续费用辅助与监督系统",
+  "workspaces": [
+    "packages/*",
+    "apps/desktop"
+  ],
+  "scripts": {
+    "tokens:build": "node packages/design-tokens/scripts/build-tokens.mjs",
+    "tokens:verify": "node packages/design-tokens/scripts/build-tokens.mjs --check",
+    "test:scheduler": "node --test packages/scheduler-core/test/*.test.mjs",
+    "demo:scheduler": "node packages/scheduler-core/src/demo.mjs",
+    "bump": "node scripts/bump-version.mjs"
+  },
+  "engines": {
+    "node": ">=22.0.0"
+  }
+}

@@ -1,0 +1,11 @@
+{
+  "name": "@kyanfocus/design-tokens",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Single source of truth Apple HIG design tokens for KyanFocus (Windows Tauri + Android Compose)",
+  "scripts": {
+    "build": "node scripts/build-tokens.mjs",
+    "verify": "node scripts/build-tokens.mjs --check"
+  }
+}

@@ -1,0 +1,140 @@
+export type SubjectCode = 'math1' | 'mech841' | 'english1' | 'politics';
+export type PhaseCode = 'foundation' | 'intensive' | 'past_papers' | 'sprint';
+export type OverloadMode = 'normal' | 'exam_week' | 'full_lab';
+export type TaskTier = 'core' | 'ebbinghaus' | 'flexible';
+export type TaskStatus = 'pending' | 'in_progress' | 'completed' | 'deferred' | 'skipped';
+export type MasteryLevel = 'forgot' | 'fuzzy' | 'mastered';
+export type RolloverStrategy = 'defer_next_day' | 'spread_phase';
+
+export interface ScheduledTask {
+  id: string;
+  planDate: string;
+  subject: SubjectCode;
+  tier: TaskTier;
+  unitKey?: string;
+  mistakeCardId?: string;
+  title: string;
+  sourceRef: string;
+  recommendedSlot: string;
+  estimatedMinutes: number;
+  actualMinutes: number;
+  status: TaskStatus;
+  rolloverCount: number;
+}
+
+export interface DailyPlan {
+  dayIndex: number;
+  date: string;
+  daysUntilExam: number;
+  phaseCode: PhaseCode;
+  phaseName: string;
+  overloadMode: OverloadMode;
+  targetMinutes: Record<SubjectCode, number>;
+  actualMinutes: Record<SubjectCode, number>;
+  vocabCheckedIn: boolean;
+  tasks: ScheduledTask[];
+  upcomingMilestones: Array<{ id: string; date: string; title: string; category: string; daysRemaining: number }>;
+}
+
+export interface FullSchedule {
+  profile: Record<string, unknown>;
+  examDate: string;
+  totalStudyDays: number;
+  milestones: Array<{ id: string; date: string; title: string; category: string }>;
+  days: DailyPlan[];
+}
+
+export interface MistakeCardInput {
+  id: string;
+  subject: SubjectCode;
+  bookRef: string;
+  pageNo?: string | null;
+  questionNo?: string | null;
+  coreInsight?: string;
+  masteryLevel: MasteryLevel;
+  intervalStep: number;
+  intervalDays: number;
+  reviewCount: number;
+  lastReviewedDate?: string | null;
+  nextReviewDate: string;
+  archived?: boolean;
+}
+
+export function parseIsoDate(iso: string): number;
+export function formatIsoDate(utcMs: number): string;
+export function addDays(iso: string, delta: number): string;
+export function diffDays(fromIso: string, toIso: string): number;
+export function listDatesInclusive(startIso: string, endIso: string): string[];
+
+export const EBBINGHAUS_BASE_INTERVALS: readonly number[];
+export function scheduleNextMistakeReview(card: MistakeCardInput, mastery: MasteryLevel, reviewDate: string): MistakeCardInput;
+export function buildDueMistakeTasks(planDate: string, mistakeCards?: MistakeCardInput[], asOfDate?: string): ScheduledTask[];
+
+export function generateFullSchedule(
+  syllabus: Record<string, unknown>,
+  options?: { overloadDates?: Record<string, OverloadMode>; mistakeCards?: MistakeCardInput[]; asOfDate?: string }
+): FullSchedule;
+
+export function evaluateDayStatus(dayPlan: DailyPlan): {
+  rings: { outerMath1: number; middleMech841: number; innerEnglish1: number };
+  mathMet: boolean;
+  englishVocabMet: boolean;
+  dueMistakesCleared: boolean;
+  passingLineMet: boolean;
+  threeRingsClosed: boolean;
+};
+
+export function rolloverUnfinishedTasks(
+  schedule: FullSchedule,
+  fromDate: string,
+  strategy?: RolloverStrategy
+): {
+  schedule: FullSchedule;
+  movedTasks: Array<{ fromDate: string; toDate: string; taskId: string; subject: SubjectCode; minutes: number }>;
+  compressedFlexibleTasks: Array<{ date: string; taskId: string; savedMinutes: number }>;
+};
+
+export function detectSubjectLag(
+  schedule: FullSchedule,
+  asOfDate: string
+): {
+  lagDaysBySubject: Record<SubjectCode, number>;
+  alerts: Array<{ subject: SubjectCode; lagDays: number; severity: 'red'; message: string }>;
+};
+
+export function checkMathRatioGuardrail(
+  days: DailyPlan[],
+  asOfDate: string,
+  windowDays?: number
+): {
+  windowDays: number;
+  mathMinutes: number;
+  totalMinutes: number;
+  ratio: number;
+  threshold: number;
+  triggered: boolean;
+  message: string | null;
+};
+
+export function searchFormulas(query: string): Array<{
+  id: string;
+  subject: SubjectCode;
+  title: string;
+  formula: string;
+  note: string;
+  keywords: string[];
+}>;
+
+export function parseSpotlightCommand(rawInput: string): Record<string, unknown>;
+
+export function evaluateLowFrictionTrigger(input: {
+  recentSessions?: Array<{ interrupted: boolean; actualSeconds: number }>;
+  overdueMinutes?: number;
+  nextTask?: { title: string } | null;
+}): {
+  shouldPrompt: boolean;
+  reason: string | null;
+  durationMinutes?: number;
+  headline?: string;
+  suggestedMicroAction: string | null;
+};

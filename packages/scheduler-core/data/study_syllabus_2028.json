@@ -1,0 +1,142 @@
+{
+  "schemaVersion": "1.0.0",
+  "profile": {
+    "examYear": 2028,
+    "targetUniversity": "西安电子科技大学",
+    "targetSchool": "机电工程学院",
+    "startDate": "2026-12-24",
+    "examDate": "2027-12-20",
+    "totalStudyDays": 361,
+    "subjects": {
+      "math1": {
+        "name": "数学一",
+        "resources": ["张宇《基础30讲》", "张宇《强化36讲》", "张宇《1000题》", "近15年数学一真题", "李林6+4套卷"],
+        "ringSlot": "outer"
+      },
+      "mech841": {
+        "name": "841 机械原理",
+        "resources": ["孙桓《机械原理》第8/9版", "西电841历年真题（2013-2026）", "高频画图与计算模板"],
+        "ringSlot": "middle"
+      },
+      "english1": {
+        "name": "英语一",
+        "resources": ["红宝书 / 墨墨背单词", "长难句精析", "张剑《黄皮书》近15年真题"],
+        "ringSlot": "inner"
+      },
+      "politics": {
+        "name": "思想政治理论",
+        "startDate": "2027-08-25",
+        "resources": ["政治强化课", "肖秀荣《1000题》", "《肖八》选择题", "《肖四》分析题"],
+        "ringSlot": "auxiliary"
+      }
+    }
+  },
+  "milestones": [
+    { "id": "ms-syllabus", "date": "2027-09-15", "title": "2028 考研大纲发布（核对数一/西电841变动）", "category": "exam_admin" },
+    { "id": "ms-pre-reg", "date": "2027-09-24", "title": "研招网预报名开启", "category": "exam_admin" },
+    { "id": "ms-formal-reg", "date": "2027-10-08", "title": "研招网正式报名开启", "category": "exam_admin" },
+    { "id": "ms-confirm", "date": "2027-11-01", "title": "报考点网上确认开启", "category": "exam_admin" },
+    { "id": "ms-admit-card", "date": "2027-12-10", "title": "准考证下载打印开启", "category": "exam_admin" },
+    { "id": "ms-exam-day", "date": "2027-12-20", "title": "2028 考研初试日（西电机电 841）", "category": "exam_day" }
+  ],
+  "phases": [
+    {
+      "code": "foundation",
+      "name": "基础期",
+      "startDate": "2026-12-24",
+      "endDate": "2027-06-30",
+      "mathRatioMin": 0.40,
+      "dailyTargetMinutes": { "math1": 150, "mech841": 50, "english1": 60, "politics": 0 },
+      "dailyFlexibleMinutes": 30,
+      "deLoadBaseline": { "math1": 40, "mech841": 20, "english1": 30, "politics": 0 }
+    },
+    {
+      "code": "intensive",
+      "name": "强化期",
+      "startDate": "2027-07-01",
+      "endDate": "2027-09-30",
+      "mathRatioMin": 0.40,
+      "dailyTargetMinutes": { "math1": 270, "mech841": 120, "english1": 75, "politics": 45 },
+      "politicsStartDate": "2027-08-25",
+      "dailyFlexibleMinutes": 45,
+      "deLoadBaseline": { "math1": 90, "mech841": 45, "english1": 35, "politics": 20 }
+    },
+    {
+      "code": "past_papers",
+      "name": "真题期",
+      "startDate": "2027-10-01",
+      "endDate": "2027-11-30",
+      "mathRatioMin": 0.35,
+      "dailyTargetMinutes": { "math1": 210, "mech841": 150, "english1": 90, "politics": 90 },
+      "dailyFlexibleMinutes": 30,
+      "deLoadBaseline": { "math1": 90, "mech841": 60, "english1": 40, "politics": 30 }
+    },
+    {
+      "code": "sprint",
+      "name": "冲刺期",
+      "startDate": "2027-12-01",
+      "endDate": "2027-12-19",
+      "mathRatioMin": 0.30,
+      "dailyTargetMinutes": { "math1": 180, "mech841": 150, "english1": 90, "politics": 120 },
+      "dailyFlexibleMinutes": 30,
+      "deLoadBaseline": { "math1": 90, "mech841": 60, "english1": 45, "politics": 60 }
+    }
+  ],
+  "units": [
+    { "key": "m1-f-01", "subject": "math1", "phase": "foundation", "book": "张宇基础30讲·高数", "chapter": "第1讲 函数极限与连续", "title": "极限定义、性质与计算（听课+1000题A组 1:2）", "tier": "core", "estimatedMinutes": 150, "sessions": 5, "recommendedSlot": "08:30-11:00" },
+    { "key": "m1-f-02", "subject": "math1", "phase": "foundation", "book": "张宇基础30讲·高数", "chapter": "第2讲 数列极限", "title": "单调有界与夹逼准则（听课+1000题A组 1:2）", "tier": "core", "estimatedMinutes": 150, "sessions": 4, "recommendedSlot": "08:30-11:00" },
+    { "key": "m1-f-03", "subject": "math1", "phase": "foundation", "book": "张宇基础30讲·高数", "chapter": "第3讲 一元函数微分学概念", "title": "导数与微分定义及计算（听课+配套题 1:2）", "tier": "core", "estimatedMinutes": 150, "sessions": 5, "recommendedSlot": "08:30-11:00" },
+    { "key": "m1-f-04", "subject": "math1", "phase": "foundation", "book": "张宇基础30讲·高数", "chapter": "第4-5讲 中值定理与微分几何应用", "title": "罗尔/拉格朗日/泰勒与极值拐点（听课+1000题A组）", "tier": "core", "estimatedMinutes": 150, "sessions": 8, "recommendedSlot": "08:30-11:00" },
+    { "key": "m1-f-05", "subject": "math1", "phase": "foundation", "book": "张宇基础30讲·高数", "chapter": "第6-7讲 不定积分与定积分", "title": "换元/分部积分与牛顿-莱布尼茨公式（1:2刷题）", "tier": "core", "estimatedMinutes": 150, "sessions": 10, "recommendedSlot": "08:30-11:00" },
+    { "key": "m1-f-06", "subject": "math1", "phase": "foundation", "book": "张宇基础30讲·高数", "chapter": "第8-9讲 反常积分与定积分应用", "title": "敛散判别与几何物理应用（听课+1000题A组）", "tier": "core", "estimatedMinutes": 150, "sessions": 6, "recommendedSlot": "08:30-11:00" },
+    { "key": "m1-f-07", "subject": "math1", "phase": "foundation", "book": "张宇基础30讲·高数", "chapter": "第10讲 微分方程", "title": "一阶与二阶常系数线性微分方程求解（1:2刷题）", "tier": "core", "estimatedMinutes": 150, "sessions": 6, "recommendedSlot": "08:30-11:00" },
+    { "key": "m1-f-08", "subject": "math1", "phase": "foundation", "book": "张宇基础30讲·高数", "chapter": "第11-12讲 多元函数微分学", "title": "偏导、全微分、隐函数与条件极值（1:2刷题）", "tier": "core", "estimatedMinutes": 150, "sessions": 8, "recommendedSlot": "08:30-11:00" },
+    { "key": "m1-f-09", "subject": "math1", "phase": "foundation", "book": "张宇基础30讲·高数", "chapter": "第13-14讲 二重积分与无穷级数", "title": "直角/极坐标交换次序与幂级数展开（1:2刷题）", "tier": "core", "estimatedMinutes": 150, "sessions": 12, "recommendedSlot": "08:30-11:00" },
+    { "key": "m1-f-10", "subject": "math1", "phase": "foundation", "book": "张宇基础30讲·高数(数一专项)", "chapter": "第15-18讲 空间解析几何与三大积分", "title": "三重积分、第一/二型曲面积分、格林/高斯/斯托克斯公式", "tier": "core", "estimatedMinutes": 150, "sessions": 16, "recommendedSlot": "08:30-11:00" },
+    { "key": "m1-f-11", "subject": "math1", "phase": "foundation", "book": "张宇基础30讲·线代", "chapter": "线代第1-3讲 行列式/矩阵/向量组", "title": "矩阵初等变换、秩与线性方程组解结构（1:2刷题）", "tier": "core", "estimatedMinutes": 150, "sessions": 14, "recommendedSlot": "08:30-11:00" },
+    { "key": "m1-f-12", "subject": "math1", "phase": "foundation", "book": "张宇基础30讲·线代", "chapter": "线代第4-6讲 特征值与二次型", "title": "相似对角化、实对称矩阵正交化与惯性指数", "tier": "core", "estimatedMinutes": 150, "sessions": 12, "recommendedSlot": "08:30-11:00" },
+    { "key": "m1-f-13", "subject": "math1", "phase": "foundation", "book": "张宇基础30讲·概统", "chapter": "概统第1-3讲 随机事件与多维分布", "title": "条件概率/全概率/贝叶斯与二维联合边缘分布", "tier": "core", "estimatedMinutes": 150, "sessions": 12, "recommendedSlot": "08:30-11:00" },
+    { "key": "m1-f-14", "subject": "math1", "phase": "foundation", "book": "张宇基础30讲·概统", "chapter": "概统第4-6讲 数字特征与数理统计", "title": "期望方差协方差、三大抽样分布、矩估计与最大似然", "tier": "core", "estimatedMinutes": 150, "sessions": 12, "recommendedSlot": "08:30-11:00" },
+    { "key": "m1-f-15", "subject": "math1", "phase": "foundation", "book": "张宇1000题·A组", "chapter": "基础全科综合刷题与漏洞清查", "title": "高数/线代/概统 A组错题二刷与计算提速", "tier": "core", "estimatedMinutes": 150, "sessions": 59, "recommendedSlot": "08:30-11:00" },
+    { "key": "m1-f-flex", "subject": "math1", "phase": "foundation", "book": "张宇基础30讲", "chapter": "每日计算手感与拓展例题", "title": "基础计算 3 题提速训练（弹性可压缩）", "tier": "flexible", "estimatedMinutes": 30, "sessions": 189, "recommendedSlot": "21:00-21:30" },
+
+    { "key": "me-f-01", "subject": "mech841", "phase": "foundation", "book": "孙桓《机械原理》第9版", "chapter": "第1-2章 绪论与机构结构分析", "title": "运动副分类、机构运动简图与自由度初步（大三铺垫）", "tier": "core", "estimatedMinutes": 50, "sessions": 45, "recommendedSlot": "14:30-15:20" },
+    { "key": "me-f-02", "subject": "mech841", "phase": "foundation", "book": "孙桓《机械原理》第9版", "chapter": "第3-4章 平面机构运动与力分析概念", "title": "瞬心概念、矢量图解基础与运动副摩擦自锁预习", "tier": "core", "estimatedMinutes": 50, "sessions": 48, "recommendedSlot": "14:30-15:20" },
+    { "key": "me-f-03", "subject": "mech841", "phase": "foundation", "book": "孙桓《机械原理》第9版", "chapter": "第5-6章 机械平衡与速度波动基础", "title": "刚性转子静动平衡概念与等效动力学模型通读", "tier": "core", "estimatedMinutes": 50, "sessions": 48, "recommendedSlot": "14:30-15:20" },
+    { "key": "me-f-04", "subject": "mech841", "phase": "foundation", "book": "孙桓《机械原理》第9版", "chapter": "第8-11章 连杆/凸轮/齿轮/轮系考纲通览", "title": "对照西电 841 考纲建立全书知识框架与符号表", "tier": "core", "estimatedMinutes": 50, "sessions": 48, "recommendedSlot": "14:30-15:20" },
+
+    { "key": "en-f-01", "subject": "english1", "phase": "foundation", "book": "红宝书 / 墨墨 + 长难句", "chapter": "核心词第一轮 + 语法长难句", "title": "每日核心词循环 60 词 + 拆解长难句 2 句", "tier": "core", "estimatedMinutes": 60, "sessions": 98, "recommendedSlot": "19:00-20:00" },
+    { "key": "en-f-02", "subject": "english1", "phase": "foundation", "book": "张剑黄皮书（2005-2011早年真题）", "chapter": "4月起早年真题阅读精读", "title": "每日核心词循环 + 精读早年真题阅读 1 篇（逐句剖析）", "tier": "core", "estimatedMinutes": 60, "sessions": 91, "recommendedSlot": "19:00-20:00" },
+
+    { "key": "m1-i-01", "subject": "math1", "phase": "intensive", "book": "张宇强化36讲·高数18讲", "chapter": "高数强化 1-9 讲 + 1000题 B组", "title": "极限/微分/中值定理/积分专题强化与 1000题 B组", "tier": "core", "estimatedMinutes": 270, "sessions": 26, "recommendedSlot": "08:00-12:30" },
+    { "key": "m1-i-02", "subject": "math1", "phase": "intensive", "book": "张宇强化36讲·高数18讲", "chapter": "高数强化 10-18 讲 + 1000题 B/C组", "title": "多元微分/级数/曲线曲面积分重难点攻克", "tier": "core", "estimatedMinutes": 270, "sessions": 26, "recommendedSlot": "08:00-12:30" },
+    { "key": "m1-i-03", "subject": "math1", "phase": "intensive", "book": "张宇强化36讲·线代9讲", "chapter": "线代强化全 9 讲 + 1000题 B/C组", "title": "抽象矩阵证明、相似合同判定与二次型规范形", "tier": "core", "estimatedMinutes": 270, "sessions": 20, "recommendedSlot": "08:00-12:30" },
+    { "key": "m1-i-04", "subject": "math1", "phase": "intensive", "book": "张宇强化36讲·概统9讲", "chapter": "概统强化全 9 讲 + 1000题 B/C组", "title": "多维分布变换、数字特征与置信区间假设检验", "tier": "core", "estimatedMinutes": 270, "sessions": 20, "recommendedSlot": "08:00-12:30" },
+    { "key": "m1-i-flex", "subject": "math1", "phase": "intensive", "book": "张宇1000题 C组", "chapter": "压轴难题拔高", "title": "每日 2 道 C组综合压轴题（弹性可压缩）", "tier": "flexible", "estimatedMinutes": 45, "sessions": 92, "recommendedSlot": "21:30-22:15" },
+
+    { "key": "me-i-01", "subject": "mech841", "phase": "intensive", "book": "孙桓《机械原理》第9版", "chapter": "第2章 机构结构分析与自由度专题", "title": "自由度计算（复合铰链/局部自由度/虚约束）、高副低代与拆杆组 + 课后题", "tier": "core", "estimatedMinutes": 120, "sessions": 10, "recommendedSlot": "14:00-16:00" },
+    { "key": "me-i-02", "subject": "mech841", "phase": "intensive", "book": "孙桓《机械原理》第9版", "chapter": "第3章 平面机构运动分析", "title": "三心定理瞬心法 + 矢量方程图解法（速度/加速度多边形与哥氏加速度）", "tier": "core", "estimatedMinutes": 120, "sessions": 12, "recommendedSlot": "14:00-16:00" },
+    { "key": "me-i-03", "subject": "mech841", "phase": "intensive", "book": "孙桓《机械原理》第9版", "chapter": "第4章 平面机构力分析与自锁", "title": "移动副/转动副摩擦圆总反力、斜面/螺旋效率与自锁条件判定 + 课后题", "tier": "core", "estimatedMinutes": 120, "sessions": 12, "recommendedSlot": "14:00-16:00" },
+    { "key": "me-i-04", "subject": "mech841", "phase": "intensive", "book": "孙桓《机械原理》第9版", "chapter": "第5-6章 机械平衡与速度波动调节", "title": "刚性转子静动平衡图解/解析 + 等效动力学、最大盈亏功与飞轮 J_F 计算", "tier": "core", "estimatedMinutes": 120, "sessions": 14, "recommendedSlot": "14:00-16:00" },
+    { "key": "me-i-05", "subject": "mech841", "phase": "intensive", "book": "孙桓《机械原理》第9版", "chapter": "第8章 平面连杆机构设计", "title": "曲柄存在条件、行程速比系数 K、压力角传动角与图解法四杆机构设计", "tier": "core", "estimatedMinutes": 120, "sessions": 14, "recommendedSlot": "14:00-16:00" },
+    { "key": "me-i-06", "subject": "mech841", "phase": "intensive", "book": "孙桓《机械原理》第9版", "chapter": "第9章 凸轮机构设计", "title": "反转法轮廓画图、从动件运动规律（刚/柔冲击）与压力角校核", "tier": "core", "estimatedMinutes": 120, "sessions": 10, "recommendedSlot": "14:00-16:00" },
+    { "key": "me-i-07", "subject": "mech841", "phase": "intensive", "book": "孙桓《机械原理》第9版", "chapter": "第10-12章 齿轮机构与复合轮系设计", "title": "渐开线标准/变位齿轮计算、根切校核与复合周转轮系传动比转向判定", "tier": "core", "estimatedMinutes": 120, "sessions": 20, "recommendedSlot": "14:00-16:00" },
+
+    { "key": "en-i-01", "subject": "english1", "phase": "intensive", "book": "张剑黄皮书（2012-2023）", "chapter": "近15年真题阅读精刷", "title": "核心词复习 + 每日限时精刷真题阅读 2 篇 + 选项干扰项归因", "tier": "core", "estimatedMinutes": 75, "sessions": 62, "recommendedSlot": "16:30-17:45" },
+    { "key": "en-i-02", "subject": "english1", "phase": "intensive", "book": "张剑黄皮书", "chapter": "9月新题型与翻译专项", "title": "核心词复习 + 七选五/排序题/英译汉真题精练", "tier": "core", "estimatedMinutes": 75, "sessions": 30, "recommendedSlot": "16:30-17:45" },
+
+    { "key": "po-i-01", "subject": "politics", "phase": "intensive", "book": "政治强化课 + 肖秀荣1000题", "chapter": "马原/史纲/毛中特/新思想/思修", "title": "强化课倍速精听 + 当章肖1000题一刷（8月25日启动）", "tier": "core", "estimatedMinutes": 45, "sessions": 37, "recommendedSlot": "20:15-21:00" },
+
+    { "key": "m1-p-01", "subject": "math1", "phase": "past_papers", "book": "数学一近15年真题（2013-2027）", "chapter": "上午 8:30-11:30 限时3h全真套卷", "title": "限时 3h 数学一真题模考 + 逐题打分与薄弱专题回炉", "tier": "core", "estimatedMinutes": 210, "sessions": 61, "recommendedSlot": "08:30-12:00" },
+    { "key": "me-p-01", "subject": "mech841", "phase": "past_papers", "book": "西电 841 历年真题（2013-2026）", "chapter": "一刷限时套卷 + 二/三刷高频模板", "title": "西电 841 真题限时演练 + 画图（瞬心/速度/凸轮/连杆）与轮系计算模板化", "tier": "core", "estimatedMinutes": 150, "sessions": 61, "recommendedSlot": "14:00-16:30" },
+    { "key": "en-p-01", "subject": "english1", "phase": "past_papers", "book": "张剑黄皮书（近3年留卷）+ 作文", "chapter": "大小作文模板默写 + 近3年全真模考", "title": "核心词保持 + 大小作文功能句默写 + 周末近3年真题全真模考", "tier": "core", "estimatedMinutes": 90, "sessions": 61, "recommendedSlot": "17:00-18:30" },
+    { "key": "po-p-01", "subject": "politics", "phase": "past_papers", "book": "肖1000题错题 + 《肖八》", "chapter": "10月二刷错题 · 11月肖八选择题", "title": "1000题错题二刷 / 11月起限时刷肖八选择题与考点复盘", "tier": "core", "estimatedMinutes": 90, "sessions": 61, "recommendedSlot": "19:30-21:00" },
+    { "key": "flex-p-01", "subject": "math1", "phase": "past_papers", "book": "全年错题本", "chapter": "高频选填速算", "title": "真题选填易错点 15 分钟复盘 + 841 公式默写（弹性）", "tier": "flexible", "estimatedMinutes": 30, "sessions": 61, "recommendedSlot": "21:30-22:00" },
+
+    { "key": "m1-s-01", "subject": "math1", "phase": "sprint", "book": "李林6套卷 + 李林4套卷", "chapter": "全真模考 + 错题本清仓", "title": "上午 8:30 限时模考李林 6/4 套卷 + 全年高频错题回看", "tier": "core", "estimatedMinutes": 180, "sessions": 19, "recommendedSlot": "08:30-11:30" },
+    { "key": "me-s-01", "subject": "mech841", "phase": "sprint", "book": "西电841真题精华 + 错题本", "chapter": "下午全真限时模考与画图规范", "title": "西电 841 高频真题限时演练 + 圆规直尺作图规范与公式核对", "tier": "core", "estimatedMinutes": 150, "sessions": 19, "recommendedSlot": "14:00-16:30" },
+    { "key": "en-s-01", "subject": "english1", "phase": "sprint", "book": "作文终极模板 + 核心词", "chapter": "考前保持阅读手感与作文默写", "title": "大小作文考前默写演练 + 真题高频词速扫", "tier": "core", "estimatedMinutes": 90, "sessions": 19, "recommendedSlot": "17:00-18:30" },
+    { "key": "po-s-01", "subject": "politics", "phase": "sprint", "book": "《肖四》分析题 + 时政", "chapter": "肖四全套大题背诵", "title": "肖四 1-4 套大题分模块背诵 + 肖八/肖四选择题查漏", "tier": "core", "estimatedMinutes": 120, "sessions": 19, "recommendedSlot": "19:30-21:30" },
+    { "key": "flex-s-01", "subject": "mech841", "phase": "sprint", "book": "841 易错清单", "chapter": "睡前轻量回顾", "title": "睡前 30 分钟回看高频错题思路卡（弹性）", "tier": "flexible", "estimatedMinutes": 30, "sessions": 19, "recommendedSlot": "21:30-22:00" }
+  ]
+}

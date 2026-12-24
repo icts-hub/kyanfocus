@@ -1,0 +1,20 @@
+{
+  "name": "@kyanfocus/scheduler-core",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Pure-function 361-day 2028 Kaoyan scheduler, anti-avalanche dynamic rollover, Ebbinghaus Anki-Lite queue, and local Spotlight Chinese command parser",
+  "main": "./src/index.mjs",
+  "types": "./src/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./src/index.d.ts",
+      "default": "./src/index.mjs"
+    },
+    "./syllabus": "./data/study_syllabus_2028.json"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "demo": "node src/demo.mjs"
+  }
+}
