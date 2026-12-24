@@ -6,17 +6,21 @@
 
 :root, [data-theme="light"] {
   color-scheme: light;
-  --kf-bg-canvas: #F2F2F7;
+  --kf-bg-canvas: #F5F5F7;
+  --kf-bg-sidebar: #EFEFF2;
   --kf-bg-card: #FFFFFF;
   --kf-bg-elevated: #FFFFFF;
   --kf-bg-glass: rgba(255, 255, 255, 0.72);
   --kf-bg-blocker: rgba(242, 242, 247, 0.80);
   --kf-fill-control: rgba(120, 120, 128, 0.14);
-  --kf-text-primary: #000000;
-  --kf-text-secondary: #636366;
+  --kf-text-primary: #1D1D1F;
+  --kf-text-secondary: #6E6E73;
   --kf-text-tertiary: #8E8E93;
   --kf-separator: rgba(60, 60, 67, 0.14);
-  --kf-ring-track: #E5E5EA;
+  --kf-ring-track: rgba(0, 0, 0, 0.05);
+  --kf-ring-outer: #007AFF;
+  --kf-ring-middle: #5B9DF9;
+  --kf-ring-inner: #A8CCFF;
   --kf-accent-blue: #007AFF;
   --kf-accent-indigo: #5856D6;
   --kf-accent-green: #34C759;
@@ -105,17 +109,21 @@
 
 [data-theme="dark"] {
   color-scheme: dark;
-  --kf-bg-canvas: #000000;
-  --kf-bg-card: #1C1C1E;
+  --kf-bg-canvas: #0B0B0D;
+  --kf-bg-sidebar: #111113;
+  --kf-bg-card: #161618;
   --kf-bg-elevated: #2C2C2E;
   --kf-bg-glass: rgba(28, 28, 30, 0.74);
   --kf-bg-blocker: rgba(0, 0, 0, 0.80);
   --kf-fill-control: rgba(120, 120, 128, 0.32);
-  --kf-text-primary: #FFFFFF;
+  --kf-text-primary: #F5F5F7;
   --kf-text-secondary: #AEAEB2;
   --kf-text-tertiary: #8E8E93;
   --kf-separator: rgba(84, 84, 88, 0.36);
-  --kf-ring-track: #2C2C2E;
+  --kf-ring-track: rgba(255, 255, 255, 0.07);
+  --kf-ring-outer: #0A84FF;
+  --kf-ring-middle: #64A8FF;
+  --kf-ring-inner: #3B66A8;
   --kf-accent-blue: #0A84FF;
   --kf-accent-indigo: #5E5CE6;
   --kf-accent-green: #30D158;
@@ -127,17 +135,21 @@
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     color-scheme: dark;
-    --kf-bg-canvas: #000000;
-    --kf-bg-card: #1C1C1E;
+    --kf-bg-canvas: #0B0B0D;
+    --kf-bg-sidebar: #111113;
+    --kf-bg-card: #161618;
     --kf-bg-elevated: #2C2C2E;
     --kf-bg-glass: rgba(28, 28, 30, 0.74);
     --kf-bg-blocker: rgba(0, 0, 0, 0.80);
     --kf-fill-control: rgba(120, 120, 128, 0.32);
-    --kf-text-primary: #FFFFFF;
+    --kf-text-primary: #F5F5F7;
     --kf-text-secondary: #AEAEB2;
     --kf-text-tertiary: #8E8E93;
     --kf-separator: rgba(84, 84, 88, 0.36);
-    --kf-ring-track: #2C2C2E;
+    --kf-ring-track: rgba(255, 255, 255, 0.07);
+    --kf-ring-outer: #0A84FF;
+    --kf-ring-middle: #64A8FF;
+    --kf-ring-inner: #3B66A8;
     --kf-accent-blue: #0A84FF;
     --kf-accent-indigo: #5E5CE6;
     --kf-accent-green: #30D158;

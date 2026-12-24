@@ -20,8 +20,8 @@
 ## 2. Apple HIG Visual & Interaction Contract
 - **Figma Single Source of Truth**: [`X13qQAAUbgKeb9ib04UbnH`](https://www.figma.com/design/X13qQAAUbgKeb9ib04UbnH)
   - Page 1 (`0:1`): `01 · Tokens & Components` — Primitives, Semantic Light/Dark, Dimensions, `SF Pro` Text Styles, Effect Styles & Official Apple `iOS 26` / `macOS 26` Linked Kit Showcase (`13:2412`)
-  - Page 2 (`5:2`): `02 · Today Dashboard & Dynamic Island` — Screen 1 (Desktop Light `14:124`, Desktop Dark + Guardrails `14:276`, Mobile iOS 26 Shell `14:433`) & Screen 2 (Dynamic Island 2.0 4 states + macOS 26 Spotlight `14:476`)
-  - Page 3 (`5:3`): `03 · Screen Time Blocker & Bottom Sheets` — Screen 3 (Light `15:121`, Dark `15:147`) & Screen 4 (5 iOS 26 Bottom Sheet Drawers `15:173`)
+  - Page 2 (`5:2`): `02 · Today Dashboard & Dynamic Island` — Screen 1 (Desktop Light `18:198`, Desktop Dark OLED `18:366`, Mobile iOS 26 Shell `18:538`) & Screen 2 (Dynamic Island 2.0 4 states + Minimal Spotlight `18:587`)
+  - Page 3 (`5:3`): `03 · Screen Time Blocker & Bottom Sheets` — Screen 3 (Light `15:121`, Dark `15:147`) & Screen 4 (5 iOS 26 Bottom Sheet Drawers `15:173`; code implementation enforces the same unified monochrome + single cool-blue tonal palette locked in `design-tokens.json`)
 - **Design Token Compilation**:
   - Source: [`packages/design-tokens/design-tokens.json`](packages/design-tokens/design-tokens.json)
   - Desktop CSS output: [`packages/design-tokens/dist/tokens.css`](packages/design-tokens/dist/tokens.css)
