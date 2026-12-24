@@ -1,0 +1,5 @@
+-keep class com.kyanfocus.data.** { *; }
+-keep class com.kyanfocus.domain.** { *; }
+-keep class com.kyanfocus.ota.** { *; }
+-dontwarn okhttp3.**
+-dontwarn okio.**

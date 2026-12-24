@@ -17,6 +17,10 @@ const sourcePath = path.join(pkgRoot, 'design-tokens.json');
 const distDir = path.join(pkgRoot, 'dist');
 const cssOutPath = path.join(distDir, 'tokens.css');
 const ktOutPath = path.join(distDir, 'Theme.kt');
+const androidThemePath = path.resolve(
+  pkgRoot,
+  '../../apps/android/app/src/main/java/com/kyanfocus/ui/theme/Theme.kt'
+);
 
 const checkOnly = process.argv.includes('--check');
 const tokens = JSON.parse(fs.readFileSync(sourcePath, 'utf8'));
@@ -388,15 +392,29 @@ const ktContent = buildKotlin();
 if (checkOnly) {
   const existingCss = fs.existsSync(cssOutPath) ? fs.readFileSync(cssOutPath, 'utf8') : null;
   const existingKt = fs.existsSync(ktOutPath) ? fs.readFileSync(ktOutPath, 'utf8') : null;
-  if (existingCss !== cssContent || existingKt !== ktContent) {
-    console.error('[design-tokens] Drift detected between design-tokens.json and dist outputs.');
+  const androidAppExists = fs.existsSync(path.resolve(pkgRoot, '../../apps/android/app'));
+  const existingAndroidKt = fs.existsSync(androidThemePath)
+    ? fs.readFileSync(androidThemePath, 'utf8')
+    : null;
+  if (
+    existingCss !== cssContent ||
+    existingKt !== ktContent ||
+    (androidAppExists && existingAndroidKt !== ktContent)
+  ) {
+    console.error('[design-tokens] Drift detected between design-tokens.json and dist/Android outputs.');
     process.exit(1);
   }
-  console.log('[design-tokens] OK — tokens.css and Theme.kt match design-tokens.json.');
+  console.log('[design-tokens] OK — tokens.css, dist/Theme.kt, and Android Theme.kt match design-tokens.json.');
   process.exit(0);
 }
 
 fs.mkdirSync(distDir, { recursive: true });
 fs.writeFileSync(cssOutPath, cssContent, 'utf8');
 fs.writeFileSync(ktOutPath, ktContent, 'utf8');
-console.log(`[design-tokens] Generated:\n  - ${cssOutPath}\n  - ${ktOutPath}`);
+if (fs.existsSync(path.resolve(pkgRoot, '../../apps/android/app'))) {
+  fs.mkdirSync(path.dirname(androidThemePath), { recursive: true });
+  fs.writeFileSync(androidThemePath, ktContent, 'utf8');
+}
+console.log(
+  `[design-tokens] Generated:\n  - ${cssOutPath}\n  - ${ktOutPath}\n  - ${androidThemePath}`
+);

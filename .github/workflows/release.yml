@@ -121,11 +121,21 @@ jobs:
       - name: Check Android app readiness
         id: check_android
         run: |
-          if [ -f "apps/android/gradlew" ]; then
+          if [ -f "apps/android/app/build.gradle.kts" ]; then
             echo "ready=true" >> "$GITHUB_OUTPUT"
           else
             echo "ready=false" >> "$GITHUB_OUTPUT"
           fi
+
+      - name: Setup Node.js & sync Android Theme.kt tokens
+        if: steps.check_android.outputs.ready == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Verify & build shared design tokens
+        if: steps.check_android.outputs.ready == 'true'
+        run: npm run tokens:verify
 
       - name: Setup JDK 17
         if: steps.check_android.outputs.ready == 'true'
@@ -134,6 +144,12 @@ jobs:
           distribution: temurin
           java-version: 17
 
+      - name: Setup Gradle 8.11.1
+        if: steps.check_android.outputs.ready == 'true'
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.11.1
+
       - name: Setup Android SDK
         if: steps.check_android.outputs.ready == 'true'
         uses: android-actions/setup-android@v3
@@ -141,19 +157,21 @@ jobs:
       - name: Decode Android Keystore from Secret
         if: steps.check_android.outputs.ready == 'true'
         run: |
-          echo "${{ secrets.ANDROID_KEYSTORE_BASE64 }}" | base64 -d > apps/android/app/kyanfocus-release.jks
+          if [ -n "${{ secrets.ANDROID_KEYSTORE_BASE64 }}" ]; then
+            echo "${{ secrets.ANDROID_KEYSTORE_BASE64 }}" | base64 -d > apps/android/app/kyanfocus-release.jks
+          fi
 
-      - name: Build Signed Release APK
+      - name: Run Unit Tests & Build Signed Release APK
         if: steps.check_android.outputs.ready == 'true'
         working-directory: apps/android
         env:
+          TARGET_RELEASE_REPO: ${{ env.TARGET_RELEASE_REPO }}
           ANDROID_KEYSTORE_PATH: kyanfocus-release.jks
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
-          chmod +x gradlew
-          ./gradlew assembleRelease --no-daemon
+          gradle testDebugUnitTest assembleRelease --no-daemon
 
       - name: Compute SHA-256 & Generate android-latest.json
         if: steps.check_android.outputs.ready == 'true'
