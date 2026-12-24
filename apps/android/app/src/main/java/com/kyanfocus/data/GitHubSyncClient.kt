@@ -12,6 +12,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -23,14 +25,20 @@ import java.time.Instant
 import java.util.Base64
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * Zero-cost, never-pausing bidirectional sync & PC->Android focus lock client backed by
- * a private GitHub repository (`sync-state.json` + `focus-lock.json`).
+ * Zero-cost, never-pausing, zero-touch automatic bidirectional sync & PC->Android focus lock client
+ * backed by a private GitHub repository (`sync-state.json` + lightweight `sync-pulse.json`).
  *
- * Uses HTTP Conditional Requests (`If-None-Match` / `ETag`):
- * GitHub returns `304 Not Modified` with ZERO API rate-limit consumption, allowing smooth
- * 6-second focus-lock polling and 15-second plan/progress sync all day at ¥0.
+ * Architecture:
+ * - Any local Android change is debounced (800ms), pushed to `sync-state.json`, and immediately
+ *   emits a ~250B wake signal (`sync-pulse.json` with `updatedBy = "android"` + new `stateSha`)
+ *   so Windows Desktop detects it in <=4s and pulls automatically with zero user clicks!
+ * - Android watches `sync-pulse.json` every 4s using `If-None-Match` (`ETag`):
+ *   idle polls return `304 Not Modified` (0 bytes, ZERO GitHub API rate-limit consumption).
+ *   When PC pushes an update or starts Focus Lock, Android pulls & updates UI/Widget/Lock in <=4s,
+ *   and `triggerImmediateCheck()` fires immediately on `MainActivity.onResume()`.
  */
 class GitHubSyncClient(
     private val onRemoteFocusLockChanged: (
@@ -48,17 +56,28 @@ class GitHubSyncClient(
         .readTimeout(15, TimeUnit.SECONDS)
         .build()
 
+    private val writeMutex = Mutex()
     private val shaCache = ConcurrentHashMap<String, String>()
     private val etagCache = ConcurrentHashMap<String, String>()
+    private val pendingDirtyPush = AtomicBoolean(false)
 
-    private var lockPollJob: Job? = null
-    private var statePollJob: Job? = null
+    @Volatile
+    private var lastKnownStateSha: String? = null
+
+    @Volatile
+    private var lastKnownFocusLock: JSONObject? = null
+
+    private var pulsePollJob: Job? = null
+    private var debouncePushJob: Job? = null
     private var currentSettings: SyncSettings = SyncSettings()
 
     private val _connectionState = MutableStateFlow("未配置（本地离线）")
     val connectionState: StateFlow<String> = _connectionState.asStateFlow()
 
-    fun startPolling(settings: SyncSettings) {
+    fun startPolling(
+        settings: SyncSettings,
+        payloadProvider: (() -> JSONObject)? = null
+    ) {
         currentSettings = settings
         stopPolling(resetLabel = false)
 
@@ -68,36 +87,94 @@ class GitHubSyncClient(
         }
 
         val repo = normalizeRepo(settings.githubRepo)
-        _connectionState.value = "GitHub 私有仓已连接（$repo · ETag 0 消耗）"
+        _connectionState.value = "自动双向同步已开启（$repo · ETag 0 消耗）"
 
-        // Immediate initial pull of plan + lock status
-        pullSyncStateOnceAsync(settings)
-
-        // 6-second ETag/304 focus-lock poller (PC start focus -> Android OLED clock lock)
-        lockPollJob = scope.launch {
-            while (isActive) {
-                pollFocusLockOnce(settings)
-                delay(6_000)
-            }
+        // Immediate initial check on connect
+        scope.launch {
+            pollPulseCycle(settings, force = true, payloadProvider = payloadProvider)
         }
 
-        // 15-second ETag/304 full state poller (plan, checkoffs, shelve ranges, mistakes)
-        statePollJob = scope.launch {
+        // Unified 4-second ETag/304 pulse watcher (auto-pulls PC edits & triggers focus lock!)
+        pulsePollJob = scope.launch {
             delay(4_000)
             while (isActive) {
-                pollSyncStateIfModified(settings)
-                delay(15_000)
+                val backoffMs = pollPulseCycle(settings, force = false, payloadProvider = payloadProvider)
+                delay(backoffMs ?: 4_000L)
             }
         }
     }
 
     fun stopPolling(resetLabel: Boolean = true) {
-        lockPollJob?.cancel()
-        statePollJob?.cancel()
-        lockPollJob = null
-        statePollJob = null
+        pulsePollJob?.cancel()
+        pulsePollJob = null
         if (resetLabel) {
             _connectionState.value = "已暂停"
+        }
+    }
+
+    /**
+     * Called on MainActivity.onResume() so returning to the app syncs immediately (0ms wait)
+     * and flushes any offline queued local edits automatically.
+     */
+    fun triggerImmediateCheck(
+        settings: SyncSettings,
+        payloadProvider: (() -> JSONObject)? = null
+    ) {
+        if (!settings.isGitHubSyncReady()) return
+        currentSettings = settings
+        scope.launch {
+            pollPulseCycle(settings, force = false, payloadProvider = payloadProvider)
+        }
+    }
+
+    /**
+     * Debounced (800ms) auto-push: writes `sync-state.json` and immediately writes `sync-pulse.json`
+     * to wake up Windows Desktop automatically without requiring the user to tap Sync.
+     */
+    fun schedulePushSyncState(
+        settings: SyncSettings,
+        payloadProvider: () -> JSONObject
+    ) {
+        if (!settings.isGitHubSyncReady()) return
+        currentSettings = settings
+        pendingDirtyPush.set(true)
+        debouncePushJob?.cancel()
+        debouncePushJob = scope.launch {
+            delay(800)
+            pushSyncStateAndSignalInternal(settings, payloadProvider())
+        }
+    }
+
+    fun pushSyncStateAsync(
+        settings: SyncSettings,
+        payload: JSONObject,
+        onFinished: ((Boolean) -> Unit)? = null
+    ) {
+        if (!settings.isGitHubSyncReady()) {
+            onFinished?.invoke(false)
+            return
+        }
+        scope.launch {
+            val ok = pushSyncStateAndSignalInternal(settings, payload)
+            onFinished?.invoke(ok)
+        }
+    }
+
+    fun pullSyncStateOnceAsync(settings: SyncSettings, onFinished: ((Boolean) -> Unit)? = null) {
+        if (!settings.isGitHubSyncReady()) {
+            onFinished?.invoke(false)
+            return
+        }
+        scope.launch {
+            val fetched = fetchJsonFile(settings, STATE_PATH, useEtag = false)
+            val ok = if (fetched.json != null) {
+                if (!fetched.sha.isNullOrBlank()) lastKnownStateSha = fetched.sha
+                onRemotePlanProfileChanged(fetched.json)
+                true
+            } else {
+                false
+            }
+            onFinished?.invoke(ok)
         }
     }
 
@@ -126,7 +203,7 @@ class GitHubSyncClient(
                                 false to "该 Token 缺少 Contents: Read and write 写入权限"
                             } else {
                                 val priv = if (obj.optBoolean("private", true)) "私有仓" else "公开仓"
-                                true to "GitHub 同步通道已连通（$repo · $priv · ¥0 永不休眠）"
+                                true to "GitHub 全自动同步已连通（$repo · $priv · 无需手动点同步）"
                             }
                         }
                         else -> false to "GitHub API 返回 HTTP ${resp.code}"
@@ -138,40 +215,10 @@ class GitHubSyncClient(
 
             withContext(Dispatchers.Main) {
                 if (result.first) {
-                    _connectionState.value = "GitHub 私有仓已连接（$repo · ETag 0 消耗）"
+                    _connectionState.value = "自动双向同步已开启（$repo · ETag 0 消耗）"
                 }
                 onResult(result.first, result.second)
             }
-        }
-    }
-
-    fun pushSyncStateAsync(settings: SyncSettings, payload: JSONObject, onFinished: ((Boolean) -> Unit)? = null) {
-        if (!settings.isGitHubSyncReady()) {
-            onFinished?.invoke(false)
-            return
-        }
-        scope.launch {
-            val ok = putJsonFile(
-                settings = settings,
-                path = STATE_PATH,
-                payload = payload,
-                commitMessage = "sync(android): update ${payload.optString("plan_id", "plan")}"
-            )
-            onFinished?.invoke(ok)
-        }
-    }
-
-    fun pullSyncStateOnceAsync(settings: SyncSettings, onFinished: ((Boolean) -> Unit)? = null) {
-        if (!settings.isGitHubSyncReady()) {
-            onFinished?.invoke(false)
-            return
-        }
-        scope.launch {
-            val ok = fetchJsonFile(settings, STATE_PATH, useEtag = false)?.let { obj ->
-                onRemotePlanProfileChanged(obj)
-                true
-            } ?: false
-            onFinished?.invoke(ok)
         }
     }
 
@@ -227,15 +274,113 @@ class GitHubSyncClient(
         }
     }
 
-    private fun pollSyncStateIfModified(settings: SyncSettings) {
-        val obj = fetchJsonFile(settings, STATE_PATH, useEtag = true) ?: return
-        if (obj.optString("updated_by") != "android") {
-            onRemotePlanProfileChanged(obj)
+    private suspend fun pushSyncStateAndSignalInternal(
+        settings: SyncSettings,
+        payload: JSONObject
+    ): Boolean = writeMutex.withLock {
+        val putState = putJsonFile(
+            settings = settings,
+            path = STATE_PATH,
+            payload = payload,
+            commitMessage = "sync(android): update ${payload.optString("plan_id", "plan")}"
+        )
+        if (!putState.ok) {
+            pendingDirtyPush.set(true)
+            return@withLock false
         }
+
+        val nextSha = putState.sha ?: lastKnownStateSha
+        if (!nextSha.isNullOrBlank()) {
+            lastKnownStateSha = nextSha
+        }
+        pendingDirtyPush.set(false)
+
+        // Emit lightweight wake signal so Windows Desktop auto-pulls within <=4s!
+        val nowIso = Instant.now().toString()
+        val pulse = JSONObject().apply {
+            put("rev", System.currentTimeMillis())
+            put("stateSha", nextSha ?: JSONObject.NULL)
+            put("updatedBy", "android")
+            put("updatedAt", nowIso)
+            put("focusLock", lastKnownFocusLock ?: JSONObject.NULL)
+        }
+        putJsonFile(
+            settings = settings,
+            path = PULSE_PATH,
+            payload = pulse,
+            commitMessage = "pulse(android): notify desktop peer"
+        )
+        true
     }
 
-    private fun pollFocusLockOnce(settings: SyncSettings) {
-        val obj = fetchJsonFile(settings, LOCK_PATH, useEtag = true) ?: return
+    /**
+     * One unified ETag/304 check cycle against `sync-pulse.json`.
+     * Returns optional backoff duration in ms if rate-limited.
+     */
+    private suspend fun pollPulseCycle(
+        settings: SyncSettings,
+        force: Boolean,
+        payloadProvider: (() -> JSONObject)?
+    ): Long? {
+        // Flush any queued offline local edits automatically when connectivity is back
+        if (pendingDirtyPush.get() && payloadProvider != null) {
+            pushSyncStateAndSignalInternal(settings, payloadProvider())
+            return null
+        }
+
+        val pulseRes = fetchJsonFile(settings, PULSE_PATH, useEtag = !force)
+        if (pulseRes.retryAfterMs != null) return pulseRes.retryAfterMs
+        if (pulseRes.notModified) return null
+
+        if (pulseRes.notFound) {
+            // Backward compatibility: repo doesn't have sync-pulse.json yet -> check legacy files once
+            pollLegacyFocusLock(settings)
+            if (lastKnownStateSha == null) {
+                val stateRes = fetchJsonFile(settings, STATE_PATH, useEtag = false)
+                if (stateRes.json != null) {
+                    if (!stateRes.sha.isNullOrBlank()) lastKnownStateSha = stateRes.sha
+                    if (stateRes.json.optString("updated_by") != "android") {
+                        onRemotePlanProfileChanged(stateRes.json)
+                    }
+                }
+            }
+            return null
+        }
+
+        val pulse = pulseRes.json ?: return null
+
+        // 1. Handle remote focus lock state bundled inside pulse
+        val lockObj = pulse.optJSONObject("focusLock")
+        if (lockObj != null) {
+            lastKnownFocusLock = lockObj
+            applyFocusLockPayload(lockObj)
+        }
+
+        // 2. Auto-pull full sync-state.json whenever desktop pushed a new stateSha!
+        val remoteStateSha = pulse.optString("stateSha", "").takeIf { it.isNotBlank() && it != "null" }
+        val updatedBy = pulse.optString("updatedBy", "")
+        val shouldPull =
+            (updatedBy != "android" && remoteStateSha != null && remoteStateSha != lastKnownStateSha) ||
+                (lastKnownStateSha == null && remoteStateSha != null)
+
+        if (shouldPull) {
+            val stateRes = fetchJsonFile(settings, STATE_PATH, useEtag = false)
+            if (stateRes.json != null) {
+                lastKnownStateSha = stateRes.sha ?: remoteStateSha
+                if (stateRes.json.optString("updated_by") != "android" || force) {
+                    onRemotePlanProfileChanged(stateRes.json)
+                }
+            }
+        }
+        return null
+    }
+
+    private fun pollLegacyFocusLock(settings: SyncSettings) {
+        val lockRes = fetchJsonFile(settings, LOCK_PATH, useEtag = true)
+        lockRes.json?.let { applyFocusLockPayload(it) }
+    }
+
+    private fun applyFocusLockPayload(obj: JSONObject) {
         val origin = obj.optString("origin", "desktop_win")
         if (origin != "desktop_win") return
 
@@ -260,7 +405,20 @@ class GitHubSyncClient(
         }
     }
 
-    private fun fetchJsonFile(settings: SyncSettings, path: String, useEtag: Boolean): JSONObject? {
+    private data class FetchResult(
+        val json: JSONObject? = null,
+        val sha: String? = null,
+        val notModified: Boolean = false,
+        val notFound: Boolean = false,
+        val retryAfterMs: Long? = null
+    )
+
+    private data class PutResult(
+        val ok: Boolean,
+        val sha: String? = null
+    )
+
+    private fun fetchJsonFile(settings: SyncSettings, path: String, useEtag: Boolean): FetchResult {
         val repo = normalizeRepo(settings.githubRepo)
         val branch = settings.githubBranch.trim().ifBlank { "main" }
         val key = "$repo|$branch|$path"
@@ -275,18 +433,30 @@ class GitHubSyncClient(
 
         return runCatching {
             http.newCall(builder.get().build()).execute().use { resp ->
-                if (resp.code == 304 || resp.code == 404 || !resp.isSuccessful) {
-                    return@use null
+                when (resp.code) {
+                    304 -> FetchResult(notModified = true)
+                    404 -> FetchResult(notFound = true)
+                    403, 429 -> {
+                        val sec = resp.header("Retry-After")?.toLongOrNull() ?: 25L
+                        FetchResult(retryAfterMs = (sec * 1000L).coerceAtLeast(15_000L))
+                    }
+                    in 200..299 -> {
+                        resp.header("ETag")?.let { etagCache[key] = it }
+                        val wrapper = JSONObject(resp.body?.string().orEmpty())
+                        val sha = wrapper.optString("sha", "").takeIf { it.isNotBlank() }
+                        if (sha != null) shaCache[key] = sha
+                        val contentB64 = wrapper.optString("content", "").replace(Regex("\\s+"), "")
+                        if (contentB64.isBlank()) {
+                            FetchResult(notFound = true)
+                        } else {
+                            val decoded = String(Base64.getDecoder().decode(contentB64), StandardCharsets.UTF_8)
+                            FetchResult(json = JSONObject(decoded), sha = sha)
+                        }
+                    }
+                    else -> FetchResult()
                 }
-                resp.header("ETag")?.let { etagCache[key] = it }
-                val wrapper = JSONObject(resp.body?.string().orEmpty())
-                wrapper.optString("sha", "").takeIf { it.isNotBlank() }?.let { shaCache[key] = it }
-                val contentB64 = wrapper.optString("content", "").replace(Regex("\\s+"), "")
-                if (contentB64.isBlank()) return@use null
-                val decoded = String(Base64.getDecoder().decode(contentB64), StandardCharsets.UTF_8)
-                JSONObject(decoded)
             }
-        }.getOrNull()
+        }.getOrElse { FetchResult() }
     }
 
     private fun fetchRemoteSha(settings: SyncSettings, path: String): String? {
@@ -315,7 +485,7 @@ class GitHubSyncClient(
         path: String,
         payload: JSONObject,
         commitMessage: String
-    ): Boolean {
+    ): PutResult {
         val repo = normalizeRepo(settings.githubRepo)
         val branch = settings.githubBranch.trim().ifBlank { "main" }
         val key = "$repo|$branch|$path"
@@ -352,11 +522,11 @@ class GitHubSyncClient(
             }
             if (code in 200..299) {
                 if (nextSha != null) shaCache[key] = nextSha
-                true
+                PutResult(ok = true, sha = nextSha)
             } else {
-                false
+                PutResult(ok = false)
             }
-        }.getOrDefault(false)
+        }.getOrElse { PutResult(ok = false) }
     }
 
     private fun baseRequest(url: String, token: String): Request.Builder =
@@ -375,6 +545,7 @@ class GitHubSyncClient(
 
     companion object {
         private const val STATE_PATH = "sync-state.json"
+        private const val PULSE_PATH = "sync-pulse.json"
         private const val LOCK_PATH = "focus-lock.json"
     }
 }

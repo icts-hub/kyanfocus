@@ -30,7 +30,9 @@ class RealtimeSyncForegroundService : Service() {
         val app = application as KyanFocusApplication
         val cfg = app.repository.settings.value
         if (cfg.isGitHubSyncReady()) {
-            app.gitHubSyncClient.startPolling(cfg)
+            app.gitHubSyncClient.startPolling(cfg) {
+                app.repository.buildCloudPlanPayload("github-sync")
+            }
         }
         if (cfg.supabaseUrl.isNotBlank() && cfg.supabaseAnonKey.isNotBlank()) {
             app.realtimeClient.connect(cfg)

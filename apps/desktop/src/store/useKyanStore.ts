@@ -28,11 +28,14 @@ import {
 } from '@scheduler';
 import {
   fetchStaticPlanFromUrl,
+  getLastKnownStateSha,
   isGitHubSyncConfigured,
+  pollGitHubSyncPulse,
   pullGitHubSyncStateIfModified,
   pushGitHubFocusLock,
   pushGitHubSyncState,
-  type GitHubSyncConfig
+  type GitHubSyncConfig,
+  type GitHubSyncSnapshot
 } from '../lib/githubSync';
 import {
   pullPlanProfileOnce,
@@ -217,6 +220,7 @@ interface KyanStoreState {
   subscribedPlanUrl: string;
   supabaseConfig: SupabaseConfig;
   syncStatus: 'local_only' | 'synced' | 'syncing' | 'error';
+  dirtySyncPending: boolean;
   webAiUrl: string;
   otaMirrorPrefix: string;
 
@@ -242,8 +246,10 @@ interface KyanStoreState {
     resetProgress?: boolean
   ) => Promise<{ ok: boolean; error?: string }>;
   pushCloudPlanSnapshot: () => Promise<void>;
+  scheduleAutoCloudPush: () => void;
+  checkRemoteSyncPulse: (force?: boolean) => Promise<number | null>;
   pullCloudPlanSnapshot: (silent?: boolean) => Promise<void>;
-  applyRemotePlanProfile: (row: RemotePlanProfileRow) => void;
+  applyRemotePlanProfile: (row: RemotePlanProfileRow & Partial<GitHubSyncSnapshot>) => void;
   toggleTaskComplete: (task: ScheduledTask) => void;
   toggleOverloadMode: (date: string, mode?: OverloadMode) => void;
   applyRollover: (fromDate: string, strategy: RolloverStrategy) => void;
@@ -305,6 +311,8 @@ function uid(prefix: string): string {
   }
   return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 }
+
+let autoPushDebounceTimer: ReturnType<typeof setTimeout> | null = null;
 
 const DEFAULT_GUARD_CONFIG: GuardConfigPayload = {
   enabled: true,
@@ -536,6 +544,7 @@ export const useKyanStore = create<KyanStoreState>()(
       subscribedPlanUrl: '',
       supabaseConfig: { url: '', anonKey: '', userId: '' },
       syncStatus: 'local_only',
+      dirtySyncPending: false,
       webAiUrl: 'https://gemini.google.com/app',
       otaMirrorPrefix: '',
 
@@ -740,6 +749,20 @@ export const useKyanStore = create<KyanStoreState>()(
         return { ok: true };
       },
 
+      scheduleAutoCloudPush: () => {
+        const s = get();
+        const hasCloud =
+          isGitHubSyncConfigured(s.githubSyncConfig) ||
+          Boolean(s.supabaseConfig.url && s.supabaseConfig.anonKey && s.supabaseConfig.userId);
+        if (!hasCloud) return;
+        set({ dirtySyncPending: true });
+        if (autoPushDebounceTimer) clearTimeout(autoPushDebounceTimer);
+        autoPushDebounceTimer = setTimeout(() => {
+          autoPushDebounceTimer = null;
+          void get().pushCloudPlanSnapshot();
+        }, 800);
+      },
+
       pushCloudPlanSnapshot: async () => {
         const s = get();
         const hasGh = isGitHubSyncConfigured(s.githubSyncConfig);
@@ -774,6 +797,8 @@ export const useKyanStore = create<KyanStoreState>()(
         if (hasGh) {
           const ghRes = await pushGitHubSyncState(s.githubSyncConfig, {
             ...payload,
+            thoughts_snapshot: s.thoughts as unknown as Array<Record<string, unknown>>,
+            energy_logs_snapshot: s.energyLogs as unknown as Array<Record<string, unknown>>,
             updated_at: nowIso
           });
           if (ghRes.synced) {
@@ -793,12 +818,64 @@ export const useKyanStore = create<KyanStoreState>()(
         if (anySynced) {
           set({
             syncStatus: 'synced',
+            dirtySyncPending: false,
             lastSyncedAt: syncedAt,
             planUpdatedAt: syncedAt
           });
         } else {
-          set({ syncStatus: 'error' });
+          set({ syncStatus: 'error', dirtySyncPending: true });
         }
+      },
+
+      checkRemoteSyncPulse: async (force = false) => {
+        const s = get();
+        if (!isGitHubSyncConfigured(s.githubSyncConfig)) return null;
+
+        // Flush any queued offline edits automatically when connectivity returns
+        if (s.dirtySyncPending && s.syncStatus !== 'syncing') {
+          await s.pushCloudPlanSnapshot();
+          return null;
+        }
+
+        const res = await pollGitHubSyncPulse(s.githubSyncConfig, force);
+        if (!res.ok) {
+          return res.retryAfterMs ?? null;
+        }
+        if (res.notModified) {
+          if (s.syncStatus !== 'synced' && !s.dirtySyncPending) {
+            set({ syncStatus: 'synced' });
+          }
+          return null;
+        }
+        if (res.missing) {
+          // Legacy repo without sync-pulse.json yet -> fall back to full pull once
+          await s.pullCloudPlanSnapshot(true);
+          return null;
+        }
+
+        const pulse = res.pulse;
+        if (!pulse) return null;
+
+        // Peer (Android) pushed a new stateSha -> auto-pull silently, zero user clicks!
+        if (
+          pulse.updatedBy !== 'desktop_win' &&
+          pulse.stateSha &&
+          pulse.stateSha !== getLastKnownStateSha()
+        ) {
+          const full = await pullGitHubSyncStateIfModified(s.githubSyncConfig, true);
+          if (full.ok && full.snapshot) {
+            get().applyRemotePlanProfile({
+              user_id: 'github-sync',
+              ...full.snapshot
+            });
+          }
+        } else if (!getLastKnownStateSha() && pulse.stateSha) {
+          // First connect on this device: pull latest state if newer than local
+          await s.pullCloudPlanSnapshot(true);
+        } else if (s.syncStatus !== 'synced') {
+          set({ syncStatus: 'synced' });
+        }
+        return null;
       },
 
       pullCloudPlanSnapshot: async (silent = false) => {
@@ -876,6 +953,14 @@ export const useKyanStore = create<KyanStoreState>()(
         const nextMistakes = Array.isArray(row.mistakes_snapshot) && row.mistakes_snapshot.length > 0
           ? (row.mistakes_snapshot as unknown as MistakeItem[])
           : s.mistakes;
+        const nextThoughts =
+          Array.isArray(row.thoughts_snapshot) && row.thoughts_snapshot.length > 0
+            ? (row.thoughts_snapshot as unknown as ThoughtItem[])
+            : s.thoughts;
+        const nextEnergy =
+          Array.isArray(row.energy_logs_snapshot) && row.energy_logs_snapshot.length > 0
+            ? (row.energy_logs_snapshot as unknown as EnergyLogEntry[])
+            : s.energyLogs;
 
         set({
           activeSyllabus: incomingSyl?.profile ? incomingSyl : s.activeSyllabus,
@@ -886,11 +971,14 @@ export const useKyanStore = create<KyanStoreState>()(
             (row.actual_minutes_by_date as Record<string, Record<SubjectCode, number>>) ??
             s.actualMinutesByDate,
           mistakes: nextMistakes,
+          thoughts: nextThoughts,
+          energyLogs: nextEnergy,
           planUpdatedAt: row.updated_at,
           lastSyncedAt: new Date().toISOString(),
+          dirtySyncPending: false,
           syncStatus: 'synced'
         });
-        get().showToast(`已实时同步来自手机端的更新（${row.plan_name}）`);
+        get().showToast(`已自动同步来自手机端的最新进度（${row.plan_name}）`);
       },
 
       toggleTaskComplete: (task) => {
@@ -924,7 +1012,7 @@ export const useKyanStore = create<KyanStoreState>()(
           actualMinutesByDate: { ...s.actualMinutesByDate, [task.planDate]: dayActual },
           planUpdatedAt: new Date().toISOString()
         });
-        void get().pushCloudPlanSnapshot();
+        get().scheduleAutoCloudPush();
       },
 
       toggleOverloadMode: (date, mode) => {
@@ -939,7 +1027,7 @@ export const useKyanStore = create<KyanStoreState>()(
             ? `${date} 已恢复标准备考强度`
             : `${date} 已切换为「${nextMode === 'exam_week' ? '期末周' : '满课实验'}」保底降载模式`
         );
-        void get().pushCloudPlanSnapshot();
+        get().scheduleAutoCloudPush();
       },
 
       applyRollover: (fromDate, strategy) => {
@@ -965,13 +1053,15 @@ export const useKyanStore = create<KyanStoreState>()(
         set({
           scheduleOverrides: nextOverrides,
           skippedTaskIds: nextSkipped,
-          activeSheet: null
+          activeSheet: null,
+          planUpdatedAt: new Date().toISOString()
         });
         get().showToast(
           strategy === 'defer_next_day'
             ? `已顺延 ${res.movedTasks.length} 项任务至明日，并压缩 ${res.compressedFlexibleTasks.length} 项弹性任务`
             : `已将未完成核心量均匀分摊至未来 ${res.movedTasks.length} 个常规学习切片`
         );
+        get().scheduleAutoCloudPush();
       },
 
       shelveAndReflow: ({ shelveStartDate, resumeDate, reason = '暂时没空先搁置' }) => {
@@ -1024,9 +1114,11 @@ export const useKyanStore = create<KyanStoreState>()(
           scheduleOverrides: nextOverrides,
           selectedDate: targetResume,
           activeSheet: null,
+          planUpdatedAt: new Date().toISOString(),
           autoPlanNotice: `已将过去 ${daysCount} 天归档为搁置期，全部剩余计划已从 ${targetResume} 零负担重新排程`
         });
         get().showToast(`旧欠账已清零 · 从 ${targetResume} 开启全新重排节奏`);
+        void get().pushCloudPlanSnapshot();
       },
 
       resumeEarlyFromDate: (resumeDate) => {
@@ -1301,7 +1393,7 @@ export const useKyanStore = create<KyanStoreState>()(
           imageUrl: null
         });
         s.showToast(`已入库错题队列 · 下次复习：${card.nextReviewDate}（${initialDays} 天后）`);
-        void get().pushCloudPlanSnapshot();
+        get().scheduleAutoCloudPush();
       },
 
       reviewMistakeCard: (cardId, mastery) => {
@@ -1322,7 +1414,7 @@ export const useKyanStore = create<KyanStoreState>()(
         s.showToast(
           `已更新掌握度「${mastery === 'mastered' ? '掌握' : mastery === 'fuzzy' ? '模糊' : '忘记'}」→ 下次复查 ${updated.nextReviewDate}`
         );
-        void get().pushCloudPlanSnapshot();
+        get().scheduleAutoCloudPush();
       },
 
       addThought: (content) => {
@@ -1338,6 +1430,7 @@ export const useKyanStore = create<KyanStoreState>()(
         };
         set({ thoughts: [item, ...get().thoughts] });
         get().showToast('已静音暂存，本轮专注结束进入休息时自动轻推提醒');
+        get().scheduleAutoCloudPush();
       },
 
       toggleThoughtDone: (id) => {
@@ -1346,12 +1439,14 @@ export const useKyanStore = create<KyanStoreState>()(
             t.id === id ? { ...t, status: t.status === 'done' ? 'pending' : 'done' } : t
           )
         });
+        get().scheduleAutoCloudPush();
       },
 
       saveEnergyLog: (entry) => {
         const others = get().energyLogs.filter((e) => e.date !== entry.date);
         set({ energyLogs: [entry, ...others] });
         get().showToast(`${entry.date} 精力与复盘记录已保存`);
+        get().scheduleAutoCloudPush();
       },
 
       updateGitHubSyncConfig: (githubSyncConfig) =>

@@ -425,7 +425,7 @@ export function PlanImportSheet() {
                 </span>
               </div>
               <div className="text-[12px]" style={{ color: 'var(--kf-text-secondary)' }}>
-                导入计划、勾选任务、设置搁置重排、复习错题及开启专注锁屏，均可自动经由 GitHub 私有仓（推荐 · ¥0 永不休眠，ETag 304 零配额消耗）双向同步至 Android 手机端。
+                全自动双端唤醒已内置：任一端导入计划、勾选任务、搁置重排、复习错题或开启专注后，将自动发出唤醒信号（sync-pulse），另一端 4 秒内自动静默拉取并刷新（ETag 304 零配额），无需手动点击同步。
               </div>
               {lastSyncedAt && (
                 <div className="kf-tabular text-[11px]" style={{ color: 'var(--kf-text-tertiary)' }}>

@@ -262,13 +262,16 @@ fun SupervisionSettingsScreen(
                                 )
                                 repository.updateSettings(next)
                                 if (next.isGitHubSyncReady()) {
-                                    gitHubSyncClient.startPolling(next)
+                                    gitHubSyncClient.startPolling(next) {
+                                        repository.buildCloudPlanPayload("github-sync")
+                                    }
+                                    runCatching { RealtimeSyncForegroundService.start(context) }
                                 }
                                 if (next.supabaseUrl.isNotBlank() && next.supabaseAnonKey.isNotBlank()) {
                                     realtimeClient.connect(next)
                                 }
                                 pairingCodeInput = ""
-                                Toast.makeText(context, "配对成功，正在拉取电脑端最新计划与进度…", Toast.LENGTH_SHORT).show()
+                                Toast.makeText(context, "配对成功，已开启全自动双端同步（无需手动刷新）", Toast.LENGTH_SHORT).show()
                             }
                         },
                         modifier = Modifier.weight(1f)
@@ -315,7 +318,7 @@ fun SupervisionSettingsScreen(
                 )
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    text = "仅需填入单仓 Fine-grained PAT（仅授 Contents 读写），ETag 304 零配额消耗，电脑开专注 6 秒内自动锁屏。",
+                    text = "全自动双端同步：任一端修改任务、计划或开专注后，自动写入唤醒信号（sync-pulse），另一端 4 秒内自动静默同步并刷新小组件/锁屏，全程无需手动点击。",
                     fontSize = 11.sp,
                     color = colors.textTertiary
                 )
@@ -379,7 +382,12 @@ fun SupervisionSettingsScreen(
                         if (updated.isGitHubSyncReady()) {
                             gitHubSyncClient.testConnectionAsync(updated) { ok, msg ->
                                 Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
-                                if (ok) gitHubSyncClient.startPolling(updated)
+                                if (ok) {
+                                    gitHubSyncClient.startPolling(updated) {
+                                        repository.buildCloudPlanPayload("github-sync")
+                                    }
+                                    runCatching { RealtimeSyncForegroundService.start(context) }
+                                }
                             }
                         } else {
                             Toast.makeText(context, "设置已保存", Toast.LENGTH_SHORT).show()

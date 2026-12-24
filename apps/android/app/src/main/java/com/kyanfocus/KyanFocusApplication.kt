@@ -63,12 +63,13 @@ class KyanFocusApplication : Application() {
             }
         )
 
-        // Push local Android changes (imported plan, task checkoff, shelve pause, mistake grade) back to PC
+        // Push local Android changes automatically (debounced 800ms + wake signal to PC!)
         repository.onLocalStateChanged = {
             val cfg = repository.settings.value
             if (cfg.isGitHubSyncReady()) {
-                val payload = repository.buildCloudPlanPayload("github-sync")
-                gitHubSyncClient.pushSyncStateAsync(cfg, payload)
+                gitHubSyncClient.schedulePushSyncState(cfg) {
+                    repository.buildCloudPlanPayload("github-sync")
+                }
             }
             if (cfg.supabaseUrl.isNotBlank() && cfg.supabaseAnonKey.isNotBlank() && cfg.userId.isNotBlank()) {
                 val payload = repository.buildCloudPlanPayload(cfg.userId.trim())
@@ -76,13 +77,24 @@ class KyanFocusApplication : Application() {
             }
         }
 
-        // Auto-start GitHub Private Repo ETag/304 sync & optional Supabase Realtime on launch
+        // Auto-start GitHub Private Repo ETag/304 pulse watcher & optional Supabase Realtime on launch
         val cfg = repository.settings.value
         if (cfg.isGitHubSyncReady()) {
-            gitHubSyncClient.startPolling(cfg)
+            gitHubSyncClient.startPolling(cfg) {
+                repository.buildCloudPlanPayload("github-sync")
+            }
         }
         if (cfg.supabaseUrl.isNotBlank() && cfg.supabaseAnonKey.isNotBlank()) {
             realtimeClient.connect(cfg)
+        }
+    }
+
+    fun onAppForegrounded() {
+        val cfg = repository.settings.value
+        if (cfg.isGitHubSyncReady()) {
+            gitHubSyncClient.triggerImmediateCheck(cfg) {
+                repository.buildCloudPlanPayload("github-sync")
+            }
         }
     }
 }

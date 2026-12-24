@@ -8,6 +8,8 @@ export interface GitHubSyncConfig {
 
 export type GitHubSyncSnapshot = Omit<RemotePlanProfileRow, 'user_id'> & {
   user_id?: string;
+  thoughts_snapshot?: Array<Record<string, unknown>>;
+  energy_logs_snapshot?: Array<Record<string, unknown>>;
 };
 
 export interface GitHubFocusLockPayload {
@@ -20,6 +22,19 @@ export interface GitHubFocusLockPayload {
   startedAt: string;
   endsAt: string | null;
   updatedAt: string;
+}
+
+/**
+ * Lightweight (~250 B) cross-device wake signal written after every state push or focus toggle.
+ * The opposite device watches this single file with `If-None-Match` (ETag / 304 = 0 quota cost)
+ * and automatically pulls `sync-state.json` the moment `stateSha` changes — zero manual clicks!
+ */
+export interface GitHubSyncPulse {
+  rev: number;
+  stateSha: string | null;
+  updatedBy: 'desktop_win' | 'android';
+  updatedAt: string;
+  focusLock: GitHubFocusLockPayload | null;
 }
 
 export const OFFICIAL_STATIC_PLANS = [
@@ -46,6 +61,7 @@ export const OFFICIAL_STATIC_PLANS = [
 ] as const;
 
 const STATE_FILE_PATH = 'sync-state.json';
+const PULSE_FILE_PATH = 'sync-pulse.json';
 const LOCK_FILE_PATH = 'focus-lock.json';
 
 interface CachedFileMeta {
@@ -54,6 +70,23 @@ interface CachedFileMeta {
 }
 
 const fileMetaCache = new Map<string, CachedFileMeta>();
+let lastKnownStateSha: string | null = null;
+let lastKnownFocusLock: GitHubFocusLockPayload | null = null;
+let writeQueue: Promise<unknown> = Promise.resolve();
+
+function enqueueWrite<T>(task: () => Promise<T>): Promise<T> {
+  const next = writeQueue.then(task, task);
+  writeQueue = next.catch(() => {});
+  return next;
+}
+
+export function getLastKnownStateSha(): string | null {
+  return lastKnownStateSha;
+}
+
+export function setLastKnownStateSha(sha: string | null): void {
+  lastKnownStateSha = sha;
+}
 
 function cacheKey(cfg: GitHubSyncConfig, path: string): string {
   return `${cfg.repo.trim().toLowerCase()}|${(cfg.branch || 'main').trim()}|${path}`;
@@ -134,7 +167,7 @@ export async function testGitHubSyncConnection(
     return {
       ok: true,
       defaultBranch: data.default_branch || cfg.branch || 'main',
-      message: `GitHub 同步通道已连通（${repo} · ${privacy} · ¥0 永不休眠）`
+      message: `GitHub 全自动同步通道已连通（${repo} · ${privacy} · 无需手动点同步）`
     };
   } catch (err) {
     return {
@@ -215,22 +248,49 @@ async function putGitHubJsonFile(
   }
 }
 
+/**
+ * Push full `sync-state.json` AND immediately emit a tiny `sync-pulse.json` wake signal
+ * so the Android device automatically detects the new `stateSha` and syncs without user action.
+ */
 export async function pushGitHubSyncState(
   cfg: GitHubSyncConfig,
   snapshot: GitHubSyncSnapshot
-): Promise<{ synced: boolean; updatedAt?: string; error?: string }> {
-  const stamped: GitHubSyncSnapshot = {
-    ...snapshot,
-    updated_at: snapshot.updated_at || new Date().toISOString()
-  };
-  const res = await putGitHubJsonFile(
-    cfg,
-    STATE_FILE_PATH,
-    stamped,
-    `sync(desktop): update ${stamped.plan_id} (${stamped.updated_at.slice(0, 19)})`
-  );
-  if (!res.ok) return { synced: false, error: res.error };
-  return { synced: true, updatedAt: stamped.updated_at };
+): Promise<{ synced: boolean; updatedAt?: string; stateSha?: string; error?: string }> {
+  return enqueueWrite(async () => {
+    const nowIso = snapshot.updated_at || new Date().toISOString();
+    const stamped: GitHubSyncSnapshot = {
+      ...snapshot,
+      updated_at: nowIso
+    };
+    const res = await putGitHubJsonFile(
+      cfg,
+      STATE_FILE_PATH,
+      stamped,
+      `sync(desktop): update ${stamped.plan_id} (${nowIso.slice(0, 19)})`
+    );
+    if (!res.ok) return { synced: false, error: res.error };
+
+    if (res.sha) {
+      lastKnownStateSha = res.sha;
+    }
+
+    // Emit wake signal for Android peer (ETag/304 poller catches this within 1-4s!)
+    const pulse: GitHubSyncPulse = {
+      rev: Date.now(),
+      stateSha: res.sha ?? lastKnownStateSha,
+      updatedBy: 'desktop_win',
+      updatedAt: nowIso,
+      focusLock: lastKnownFocusLock
+    };
+    await putGitHubJsonFile(
+      cfg,
+      PULSE_FILE_PATH,
+      pulse,
+      `pulse(desktop): notify peer rev ${pulse.rev}`
+    );
+
+    return { synced: true, updatedAt: nowIso, stateSha: res.sha };
+  });
 }
 
 export async function pullGitHubSyncStateIfModified(
@@ -240,6 +300,7 @@ export async function pullGitHubSyncStateIfModified(
   ok: boolean;
   notModified?: boolean;
   missing?: boolean;
+  sha?: string;
   snapshot?: GitHubSyncSnapshot;
   error?: string;
 }> {
@@ -262,7 +323,6 @@ export async function pullGitHubSyncStateIfModified(
     );
 
     if (res.status === 304) {
-      // Zero GitHub API rate-limit consumption!
       return { ok: true, notModified: true };
     }
     if (res.status === 404) {
@@ -275,13 +335,74 @@ export async function pullGitHubSyncStateIfModified(
     const etag = res.headers.get('etag') || undefined;
     const data = (await res.json()) as { sha?: string; content?: string };
     fileMetaCache.set(key, { sha: data.sha, etag });
+    if (data.sha) lastKnownStateSha = data.sha;
 
     if (!data.content) return { ok: true, missing: true };
     const decoded = fromBase64Utf8(data.content);
     const snapshot = JSON.parse(decoded) as GitHubSyncSnapshot;
-    return { ok: true, snapshot };
+    return { ok: true, sha: data.sha, snapshot };
   } catch (err) {
     return { ok: false, error: err instanceof Error ? err.message : '拉取失败' };
+  }
+}
+
+/**
+ * Lightweight 0-quota ETag/304 listener for `sync-pulse.json`.
+ * Returns `notModified: true` when idle (0 bytes, 0 API rate-limit consumption).
+ */
+export async function pollGitHubSyncPulse(
+  cfg: GitHubSyncConfig,
+  force = false
+): Promise<{
+  ok: boolean;
+  notModified?: boolean;
+  missing?: boolean;
+  retryAfterMs?: number;
+  pulse?: GitHubSyncPulse;
+  error?: string;
+}> {
+  if (!isGitHubSyncConfigured(cfg)) return { ok: false, error: '未配置 GitHub 同步' };
+
+  const repo = normalizeRepoPath(cfg.repo);
+  const branch = (cfg.branch || 'main').trim();
+  const key = cacheKey(cfg, PULSE_FILE_PATH);
+  const cached = fileMetaCache.get(key);
+
+  const extraHeaders: Record<string, string> = {};
+  if (!force && cached?.etag) {
+    extraHeaders['If-None-Match'] = cached.etag;
+  }
+
+  try {
+    const res = await fetch(
+      `https://api.github.com/repos/${repo}/contents/${PULSE_FILE_PATH}?ref=${encodeURIComponent(branch)}`,
+      { headers: buildHeaders(cfg.token, extraHeaders) }
+    );
+
+    if (res.status === 304) {
+      return { ok: true, notModified: true };
+    }
+    if (res.status === 404) {
+      return { ok: true, missing: true };
+    }
+    if (res.status === 403 || res.status === 429) {
+      const retrySec = Number(res.headers.get('retry-after') || '30');
+      return { ok: false, retryAfterMs: Math.max(15_000, retrySec * 1000), error: `HTTP ${res.status}` };
+    }
+    if (!res.ok) {
+      return { ok: false, error: `HTTP ${res.status}` };
+    }
+
+    const etag = res.headers.get('etag') || undefined;
+    const data = (await res.json()) as { sha?: string; content?: string };
+    fileMetaCache.set(key, { sha: data.sha, etag });
+
+    if (!data.content) return { ok: true, missing: true };
+    const decoded = fromBase64Utf8(data.content);
+    const pulse = JSON.parse(decoded) as GitHubSyncPulse;
+    return { ok: true, pulse };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : '脉冲探测失败' };
   }
 }
 
@@ -290,13 +411,30 @@ export async function pushGitHubFocusLock(
   lock: GitHubFocusLockPayload
 ): Promise<{ synced: boolean; error?: string }> {
   if (!isGitHubSyncConfigured(cfg)) return { synced: false };
-  const res = await putGitHubJsonFile(
-    cfg,
-    LOCK_FILE_PATH,
-    lock,
-    lock.active ? `focus(desktop): start ${lock.subject}` : `focus(desktop): stop ${lock.subject}`
-  );
-  return { synced: res.ok, error: res.error };
+  return enqueueWrite(async () => {
+    lastKnownFocusLock = lock;
+    const pulse: GitHubSyncPulse = {
+      rev: Date.now(),
+      stateSha: lastKnownStateSha,
+      updatedBy: 'desktop_win',
+      updatedAt: lock.updatedAt || new Date().toISOString(),
+      focusLock: lock
+    };
+    // Write unified sync-pulse.json first (4s fast path) + focus-lock.json (backward compatibility)
+    const pulseRes = await putGitHubJsonFile(
+      cfg,
+      PULSE_FILE_PATH,
+      pulse,
+      lock.active ? `focus(desktop): start ${lock.subject}` : `focus(desktop): stop ${lock.subject}`
+    );
+    await putGitHubJsonFile(
+      cfg,
+      LOCK_FILE_PATH,
+      lock,
+      lock.active ? `focus-lock(desktop): start ${lock.subject}` : `focus-lock(desktop): stop ${lock.subject}`
+    );
+    return { synced: pulseRes.ok, error: pulseRes.error };
+  });
 }
 
 export async function fetchStaticPlanFromUrl(

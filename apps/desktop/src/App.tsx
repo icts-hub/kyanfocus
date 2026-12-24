@@ -57,6 +57,7 @@ export function App() {
     checkOtaUpdate,
     githubSyncConfig,
     supabaseConfig,
+    checkRemoteSyncPulse,
     pullCloudPlanSnapshot,
     applyRemotePlanProfile,
     showToast,
@@ -77,19 +78,48 @@ export function App() {
     return () => window.clearInterval(midnightWatch);
   }, [syncToTodayAndAutoHeal, checkOtaUpdate]);
 
-  // Bidirectional Cross-Device Sync via GitHub Private Repo (Primary, ETag/304 zero quota cost!)
+  // Zero-touch Adaptive Cross-Device Pulse Sync via GitHub Private Repo (`sync-pulse.json`, ETag/304 = 0 quota)
+  // Auto-pulls within 1-4s whenever Android pushes a change, and checks immediately on focus/visibility/online!
   useEffect(() => {
     if (!isGitHubSyncConfigured(githubSyncConfig)) return;
-    void pullCloudPlanSnapshot(true);
-    const timer = window.setInterval(() => {
-      void pullCloudPlanSnapshot(true);
-    }, 15_000);
-    return () => window.clearInterval(timer);
+    let cancelled = false;
+    let timerId: number | null = null;
+
+    const runCheck = async (force = false) => {
+      if (cancelled) return;
+      const backoffMs = await checkRemoteSyncPulse(force);
+      if (cancelled) return;
+      const baseMs = document.visibilityState === 'visible' ? 4_000 : 12_000;
+      const nextDelay = backoffMs ? Math.max(backoffMs, baseMs) : baseMs;
+      timerId = window.setTimeout(() => void runCheck(false), nextDelay);
+    };
+
+    const triggerNow = () => {
+      if (timerId !== null) window.clearTimeout(timerId);
+      void runCheck(false);
+    };
+
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') triggerNow();
+    };
+
+    void runCheck(true);
+    window.addEventListener('focus', triggerNow);
+    window.addEventListener('online', triggerNow);
+    document.addEventListener('visibilitychange', onVisibility);
+
+    return () => {
+      cancelled = true;
+      if (timerId !== null) window.clearTimeout(timerId);
+      window.removeEventListener('focus', triggerNow);
+      window.removeEventListener('online', triggerNow);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
   }, [
     githubSyncConfig.repo,
     githubSyncConfig.token,
     githubSyncConfig.branch,
-    pullCloudPlanSnapshot
+    checkRemoteSyncPulse
   ]);
 
   // Optional Secondary Sync via Supabase Realtime
