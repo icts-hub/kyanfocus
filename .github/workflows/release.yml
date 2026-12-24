@@ -4,6 +4,18 @@ on:
   push:
     tags:
       - 'v*.*.*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag to build & publish (e.g. v1.0.0)'
+        required: true
+        default: 'v1.0.0'
+        type: string
+      skip_windows:
+        description: 'Skip Windows job (useful when Windows assets are already published)'
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: write
@@ -30,22 +42,26 @@ jobs:
   release-windows:
     name: Build & Sign Windows (Tauri v2)
     needs: verify-core
+    if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.skip_windows) }}
     runs-on: windows-latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Resolve release target repository
+      - name: Resolve release target repository & tag
         id: target
         shell: pwsh
         env:
           CUSTOM_RELEASE_REPO: ${{ vars.RELEASE_REPO }}
+          DISPATCH_TAG: ${{ inputs.tag }}
         run: |
           $full = if ($env:CUSTOM_RELEASE_REPO) { $env:CUSTOM_RELEASE_REPO.Trim() } else { "${{ github.repository }}" }
           $parts = $full.Split('/')
+          $tag = if ($env:DISPATCH_TAG) { $env:DISPATCH_TAG.Trim() } else { "${{ github.ref_name }}" }
           echo "full=$full" >> $env:GITHUB_OUTPUT
           echo "owner=$($parts[0])" >> $env:GITHUB_OUTPUT
           echo "repo=$($parts[1])" >> $env:GITHUB_OUTPUT
+          echo "tag=$tag" >> $env:GITHUB_OUTPUT
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -96,9 +112,9 @@ jobs:
         with:
           projectPath: apps/desktop
           includeUpdaterJson: true
-          tagName: ${{ github.ref_name }}
-          releaseName: "KyanFocus ${{ github.ref_name }}"
-          releaseBody: "KyanFocus ${{ github.ref_name }} — Windows 11 (Tauri v2) & Android (APK) Dual-Platform OTA Release."
+          tagName: ${{ steps.target.outputs.tag }}
+          releaseName: "KyanFocus ${{ steps.target.outputs.tag }}"
+          releaseBody: "KyanFocus ${{ steps.target.outputs.tag }} — Windows 11 (Tauri v2) & Android (APK) Dual-Platform OTA Release."
           releaseDraft: false
           prerelease: false
           owner: ${{ steps.target.outputs.owner }}
@@ -112,14 +128,17 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Resolve release target repository
+      - name: Resolve release target repository & tag
         id: target
         shell: bash
         env:
           CUSTOM_RELEASE_REPO: ${{ vars.RELEASE_REPO }}
+          DISPATCH_TAG: ${{ inputs.tag }}
         run: |
           FULL="${CUSTOM_RELEASE_REPO:-${{ github.repository }}}"
+          TAG="${DISPATCH_TAG:-${{ github.ref_name }}}"
           echo "full=${FULL}" >> "$GITHUB_OUTPUT"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
 
       - name: Setup Node.js & verify shared design tokens
         uses: actions/setup-node@v4
@@ -140,8 +159,20 @@ jobs:
         with:
           gradle-version: 8.11.1
 
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
+      - name: Prepare Pre-installed Android SDK (API 35)
+        shell: bash
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          echo "ANDROID_HOME=${SDK_ROOT}" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=${SDK_ROOT}" >> "$GITHUB_ENV"
+          SDKMANAGER=$(find "${SDK_ROOT}/cmdline-tools" -name sdkmanager 2>/dev/null | head -n 1 || true)
+          if [ -n "$SDKMANAGER" ]; then
+            yes | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
+            "$SDKMANAGER" "platforms;android-35" "build-tools;35.0.0"
+          else
+            echo "Using pre-installed SDK components in ${SDK_ROOT}"
+            ls -la "${SDK_ROOT}/platforms" || true
+          fi
 
       - name: Decode Android Keystore from Secret
         shell: bash
@@ -166,7 +197,7 @@ jobs:
       - name: Compute SHA-256 & Generate android-latest.json
         shell: bash
         env:
-          TAG: ${{ github.ref_name }}
+          TAG: ${{ steps.target.outputs.tag }}
           TARGET_RELEASE_REPO: ${{ steps.target.outputs.full }}
         run: |
           export VERSION_NAME="${TAG#v}"
@@ -204,8 +235,8 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.RELEASE_REPO_TOKEN || secrets.GITHUB_TOKEN }}
         with:
           repository: ${{ steps.target.outputs.full }}
-          tag_name: ${{ github.ref_name }}
-          name: "KyanFocus ${{ github.ref_name }}"
+          tag_name: ${{ steps.target.outputs.tag }}
+          name: "KyanFocus ${{ steps.target.outputs.tag }}"
           files: |
             release-assets/*.apk
             release-assets/android-latest.json
