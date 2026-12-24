@@ -6,8 +6,10 @@ import { fileURLToPath } from 'node:url';
 import {
   diffDays,
   generateFullSchedule,
+  buildPreStartWarmupDay,
   evaluateDayStatus,
   rolloverUnfinishedTasks,
+  autoHealScheduleForToday,
   detectSubjectLag,
   checkMathRatioGuardrail,
   scheduleNextMistakeReview,
@@ -176,4 +178,27 @@ test('Spotlight local Chinese parser & low-friction 10-min micro-start trigger w
   });
   assert.equal(micro.shouldPrompt, true);
   assert.equal(micro.durationMinutes, 10);
+});
+
+test('Auto-calendar adapts weekday/weekend, auto-deloads undergrad finals, and adds Sunday review', () => {
+  const schedule = generateFullSchedule(syllabus, { autoCalendar: true });
+  const weekday = schedule.days.find((d) => d.date === '2026-12-24'); // Thu
+  const saturday = schedule.days.find((d) => d.date === '2026-12-26'); // Sat
+  const sunday = schedule.days.find((d) => d.date === '2026-12-27'); // Sun
+  const finalsDay = schedule.days.find((d) => d.date === '2027-01-08'); // Auto exam_week
+
+  assert.ok(saturday.targetMinutes.math1 > weekday.targetMinutes.math1);
+  assert.equal(sunday.tasks.some((t) => t.id.includes('sun-review')), true);
+  assert.equal(finalsDay.overloadMode, 'exam_week');
+  assert.equal(finalsDay.isAutoDeLoaded, true);
+
+  // Auto-heal automatically absorbs yesterday's unfinished core work without user action
+  const healRes = autoHealScheduleForToday(schedule, '2026-12-25');
+  assert.equal(healRes.healed, true);
+  assert.equal(healRes.strategy, 'defer_next_day');
+
+  // Pre-start date produces ready warmup day
+  const warmup = buildPreStartWarmupDay('2026-10-01', '2027-12-20', syllabus.milestones);
+  assert.equal(warmup.tasks.length, 3);
+  assert.ok(warmup.daysUntilExam > 361);
 });

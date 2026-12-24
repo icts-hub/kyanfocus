@@ -31,6 +31,7 @@ export function App() {
     activeFocus,
     breakCountdownSeconds,
     tickFocusSecond,
+    syncToTodayAndAutoHeal,
     setSpotlightOpen,
     spotlightOpen,
     toastMessage
@@ -38,6 +39,15 @@ export function App() {
 
   const diurnal = useMemo(() => getDiurnalBucket(), []);
   const { dayPlan, dayStatus, lag, mathGuard } = computeDashboardMetrics(store);
+
+  // Automatic real-date anchoring on startup + silent midnight rollover check (every 60s)
+  useEffect(() => {
+    syncToTodayAndAutoHeal(false);
+    const midnightWatch = window.setInterval(() => {
+      syncToTodayAndAutoHeal(false);
+    }, 60_000);
+    return () => window.clearInterval(midnightWatch);
+  }, [syncToTodayAndAutoHeal]);
 
   // Sync HTML data-theme & diurnal attributes + Windows 11 native Mica/Acrylic vibrancy
   useEffect(() => {

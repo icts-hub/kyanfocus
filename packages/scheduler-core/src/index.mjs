@@ -5,9 +5,15 @@ export {
   buildDueMistakeTasks
 } from './ebbinghaus.mjs';
 export {
+  DEFAULT_AUTO_CALENDAR,
+  getIsoWeekday,
+  isWeekend,
+  resolveAutoCalendarContext,
   generateFullSchedule,
+  buildPreStartWarmupDay,
   evaluateDayStatus,
   rolloverUnfinishedTasks,
+  autoHealScheduleForToday,
   detectSubjectLag,
   checkMathRatioGuardrail
 } from './scheduler.mjs';

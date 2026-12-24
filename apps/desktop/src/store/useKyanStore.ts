@@ -3,8 +3,10 @@ import { persist } from 'zustand/middleware';
 import syllabusData from '@syllabus';
 import {
   generateFullSchedule,
+  buildPreStartWarmupDay,
   evaluateDayStatus,
   rolloverUnfinishedTasks,
+  autoHealScheduleForToday,
   detectSubjectLag,
   checkMathRatioGuardrail,
   scheduleNextMistakeReview,
@@ -99,7 +101,9 @@ interface KyanStoreState {
   activeTab: NavTab;
   todaySubTab: TodaySubTab;
   themeMode: ThemeMode;
-  selectedDate: string; // YYYY-MM-DD (defaults to 2026-12-24 Day 1 of 361-day Kaoyan plan)
+  selectedDate: string; // Automatically tracks real system date (YYYY-MM-DD)
+  lastAutoHealedDate: string | null;
+  autoPlanNotice: string | null;
 
   // Core Schedule State
   overloadDates: Record<string, OverloadMode>;
@@ -145,6 +149,8 @@ interface KyanStoreState {
   showToast: (msg: string) => void;
 
   // Schedule & Task Actions (Optimistic UI)
+  syncToTodayAndAutoHeal: (forceNotice?: boolean) => void;
+  jumpToToday: () => void;
   getFullSchedule: () => FullSchedule;
   getSelectedDayPlan: () => DailyPlan;
   toggleTaskComplete: (task: ScheduledTask) => void;
@@ -173,7 +179,13 @@ interface KyanStoreState {
   updateOtaMirrorPrefix: (prefix: string) => void;
 }
 
-const DEFAULT_START_DATE = '2026-12-24';
+export function getRealTodayIso(): string {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
 
 function uid(prefix: string): string {
   if (typeof crypto !== 'undefined' && 'randomUUID' in crypto) {
@@ -310,7 +322,9 @@ export const useKyanStore = create<KyanStoreState>()(
       activeTab: 'today',
       todaySubTab: 'tasks',
       themeMode: 'light',
-      selectedDate: DEFAULT_START_DATE,
+      selectedDate: getRealTodayIso(),
+      lastAutoHealedDate: null,
+      autoPlanNotice: null,
 
       overloadDates: {},
       completedTaskIds: { 't-2026-12-24-3': true },
@@ -367,12 +381,59 @@ export const useKyanStore = create<KyanStoreState>()(
         }, 2800);
       },
 
+      syncToTodayAndAutoHeal: (forceNotice = false) => {
+        const today = getRealTodayIso();
+        const s = get();
+        const updates: Partial<KyanStoreState> = {};
+
+        // Always anchor to real calendar date on launch / midnight tick
+        if (s.lastAutoHealedDate !== today) {
+          updates.selectedDate = today;
+          updates.lastAutoHealedDate = today;
+
+          const schedule = s.getFullSchedule();
+          const heal = autoHealScheduleForToday(schedule, today);
+          if (heal.healed) {
+            const nextOverrides = { ...s.scheduleOverrides };
+            const nextSkipped = { ...s.skippedTaskIds };
+            for (const moved of heal.movedTasks) {
+              const targetDay = heal.schedule.days.find((d) => d.date === moved.toDate);
+              const taskObj = targetDay?.tasks.find((t) => t.id === moved.taskId);
+              if (taskObj) {
+                const list = nextOverrides[moved.toDate] ?? [];
+                if (!list.some((x) => x.id === taskObj.id)) {
+                  nextOverrides[moved.toDate] = [...list, taskObj];
+                }
+              }
+            }
+            for (const comp of heal.compressedFlexibleTasks) {
+              nextSkipped[comp.taskId] = true;
+            }
+            updates.scheduleOverrides = nextOverrides;
+            updates.skippedTaskIds = nextSkipped;
+            updates.autoPlanNotice = heal.summary;
+          } else if (forceNotice) {
+            updates.autoPlanNotice = `已按今日日期（${today}）全自动排妥计划`;
+          }
+          set(updates);
+        } else if (forceNotice) {
+          set({ selectedDate: today });
+          get().showToast(`已切换至今日（${today}）全自动排程`);
+        }
+      },
+
+      jumpToToday: () => {
+        const today = getRealTodayIso();
+        set({ selectedDate: today, activeTab: 'today', todaySubTab: 'tasks' });
+      },
+
       getFullSchedule: () => {
         const s = get();
         const base = generateFullSchedule(syllabusData, {
           overloadDates: s.overloadDates,
           mistakeCards: s.mistakes,
-          asOfDate: s.selectedDate
+          asOfDate: s.selectedDate,
+          autoCalendar: true
         });
 
         // Overlay persisted completion, skipped, rollover tasks, and actual focus minutes
@@ -404,10 +465,29 @@ export const useKyanStore = create<KyanStoreState>()(
       },
 
       getSelectedDayPlan: () => {
-        const schedule = get().getFullSchedule();
-        return (
-          schedule.days.find((d) => d.date === get().selectedDate) ?? schedule.days[0]
-        );
+        const s = get();
+        const schedule = s.getFullSchedule();
+        const found = schedule.days.find((d) => d.date === s.selectedDate);
+        if (found) return found;
+        if (s.selectedDate < '2026-12-24') {
+          const warmup = buildPreStartWarmupDay(s.selectedDate, schedule.examDate, schedule.milestones);
+          const actual = s.actualMinutesByDate[s.selectedDate] ?? {
+            math1: 0,
+            mech841: 0,
+            english1: 0,
+            politics: 0
+          };
+          return {
+            ...warmup,
+            actualMinutes: { ...actual },
+            vocabCheckedIn: Boolean(s.vocabCheckedDates[s.selectedDate]),
+            tasks: warmup.tasks.map((t) => ({
+              ...t,
+              status: s.completedTaskIds[t.id] ? ('completed' as const) : t.status
+            }))
+          };
+        }
+        return schedule.days[schedule.days.length - 1];
       },
 
       toggleTaskComplete: (task) => {
@@ -743,7 +823,7 @@ export const useKyanStore = create<KyanStoreState>()(
 // Helper selectors wired directly to @kyanfocus/scheduler-core
 export function computeDashboardMetrics(store: KyanStoreState) {
   const schedule = store.getFullSchedule();
-  const dayPlan = schedule.days.find((d) => d.date === store.selectedDate) ?? schedule.days[0];
+  const dayPlan = store.getSelectedDayPlan();
   const dayStatus = evaluateDayStatus(dayPlan);
   const lag = detectSubjectLag(schedule, store.selectedDate);
   const mathGuard = checkMathRatioGuardrail(schedule.days, store.selectedDate, 7);

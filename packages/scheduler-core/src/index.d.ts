@@ -29,6 +29,9 @@ export interface DailyPlan {
   phaseCode: PhaseCode;
   phaseName: string;
   overloadMode: OverloadMode;
+  calendarTag?: string;
+  isAutoDeLoaded?: boolean;
+  todayMilestone?: { id: string; date: string; title: string; category: string } | null;
   targetMinutes: Record<SubjectCode, number>;
   actualMinutes: Record<SubjectCode, number>;
   vocabCheckedIn: boolean;
@@ -70,10 +73,45 @@ export const EBBINGHAUS_BASE_INTERVALS: readonly number[];
 export function scheduleNextMistakeReview(card: MistakeCardInput, mastery: MasteryLevel, reviewDate: string): MistakeCardInput;
 export function buildDueMistakeTasks(planDate: string, mistakeCards?: MistakeCardInput[], asOfDate?: string): ScheduledTask[];
 
+export const DEFAULT_AUTO_CALENDAR: {
+  examWeeks: Array<{ start: string; end: string; label: string }>;
+  vacationBoosts: Array<{ start: string; end: string; label: string }>;
+};
+export function getIsoWeekday(iso: string): number;
+export function isWeekend(iso: string): boolean;
+export function resolveAutoCalendarContext(iso: string): {
+  autoOverloadMode: OverloadMode;
+  calendarTag: string;
+  capacityMultiplier: number;
+};
+
 export function generateFullSchedule(
   syllabus: Record<string, unknown>,
-  options?: { overloadDates?: Record<string, OverloadMode>; mistakeCards?: MistakeCardInput[]; asOfDate?: string }
+  options?: {
+    overloadDates?: Record<string, OverloadMode>;
+    mistakeCards?: MistakeCardInput[];
+    asOfDate?: string;
+    autoCalendar?: boolean;
+  }
 ): FullSchedule;
+
+export function buildPreStartWarmupDay(
+  date: string,
+  examDate: string,
+  milestones?: Array<{ id: string; date: string; title: string; category: string }>
+): DailyPlan;
+
+export function autoHealScheduleForToday(
+  schedule: FullSchedule,
+  todayIso: string
+): {
+  healed: boolean;
+  strategy: RolloverStrategy | null;
+  summary: string | null;
+  schedule: FullSchedule;
+  movedTasks: Array<{ fromDate: string; toDate: string; taskId: string; subject: SubjectCode; minutes: number }>;
+  compressedFlexibleTasks: Array<{ date: string; taskId: string; savedMinutes: number }>;
+};
 
 export function evaluateDayStatus(dayPlan: DailyPlan): {
   rings: { outerMath1: number; middleMech841: number; innerEnglish1: number };

@@ -1,7 +1,7 @@
 import { motion, AnimatePresence } from 'framer-motion';
 import { Check, Play, Search, Plus, Moon, Sun, ChevronLeft, ChevronRight } from 'lucide-react';
 import { addDays, type DailyPlan, type ScheduledTask } from '@scheduler';
-import { useKyanStore, type TodaySubTab } from '../store/useKyanStore';
+import { useKyanStore, getRealTodayIso, type TodaySubTab } from '../store/useKyanStore';
 import { ThreeRings } from './ThreeRings';
 import { TimelineView } from './TimelineView';
 import { HeatmapView } from './HeatmapView';
@@ -44,6 +44,8 @@ export function TodayDashboard({
     setThemeMode,
     selectedDate,
     setSelectedDate,
+    jumpToToday,
+    autoPlanNotice,
     setSpotlightOpen,
     openSheet,
     toggleTaskComplete,
@@ -52,6 +54,8 @@ export function TodayDashboard({
     reviewMistakeCard,
     activeFocus
   } = useKyanStore();
+
+  const isViewingRealToday = selectedDate === getRealTodayIso();
 
   const coreTasks = dayPlan.tasks.filter((t) => t.tier === 'core');
   const dueMistakes = dayPlan.tasks.filter((t) => t.tier === 'ebbinghaus');
@@ -109,8 +113,20 @@ export function TodayDashboard({
               </button>
             </div>
           </div>
-          <p className="text-[13px]" style={{ color: 'var(--kf-text-secondary)' }}>
-            {formatChineseDate(dayPlan.date)} · 西安电子科技大学 机电工程学院
+          <p className="flex items-center gap-2 text-[13px]" style={{ color: 'var(--kf-text-secondary)' }}>
+            <span>
+              {formatChineseDate(dayPlan.date)} · {dayPlan.calendarTag || '自动排程托管'}
+            </span>
+            {!isViewingRealToday && (
+              <button
+                type="button"
+                onClick={jumpToToday}
+                className="no-drag text-[12px] font-medium hover:underline"
+                style={{ color: 'var(--kf-accent-blue)' }}
+              >
+                回到今日
+              </button>
+            )}
           </p>
         </div>
 
@@ -211,6 +227,24 @@ export function TodayDashboard({
           </motion.button>
         </div>
       </header>
+
+      {/* Automatic Administrative Milestone / Auto-Heal Whisper Bar */}
+      {(dayPlan.todayMilestone || autoPlanNotice) && (
+        <div
+          className="mb-4 flex items-center justify-between gap-3 rounded-[12px] px-4 py-2 text-[12px]"
+          style={{
+            background: 'rgba(0, 122, 255, 0.08)',
+            color: 'var(--kf-accent-blue)'
+          }}
+        >
+          <span className="truncate">
+            {dayPlan.todayMilestone
+              ? `今日行政必办：${dayPlan.todayMilestone.title}`
+              : autoPlanNotice}
+          </span>
+          <span className="shrink-0 opacity-75">系统自动托管</span>
+        </div>
+      )}
 
       {/* Isolated Single-Line Guardrail (only renders when lag >3d or Math <40% triggers) */}
       <AnimatePresence>

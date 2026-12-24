@@ -1,8 +1,115 @@
-import { addDays, diffDays, listDatesInclusive } from './dateUtils.mjs';
+import { addDays, diffDays, listDatesInclusive, parseIsoDate } from './dateUtils.mjs';
 import { buildDueMistakeTasks } from './ebbinghaus.mjs';
 
 /**
- * Expand unit definitions for a phase & subject into an ordered session queue.
+ * Built-in Xidian University undergraduate academic calendar windows (auto-applied so the user never plans manually):
+ * - exam_week: automatic baseline maintenance de-load to prevent dual collapse during undergrad finals
+ * - vacation_boost: winter/summer break deep-study capacity boost
+ */
+export const DEFAULT_AUTO_CALENDAR = Object.freeze({
+  examWeeks: [
+    { start: '2027-01-04', end: '2027-01-15', label: '大三上学期期末考周（自动保底降载）' },
+    { start: '2027-06-21', end: '2027-07-02', label: '大三下学期期末考周（自动保底降载）' }
+  ],
+  vacationBoosts: [
+    { start: '2027-01-20', end: '2027-02-21', label: '寒假黄金集中期' },
+    { start: '2027-07-05', end: '2027-08-31', label: '暑假高强度强化期' }
+  ]
+});
+
+export function getIsoWeekday(iso) {
+  return new Date(parseIsoDate(iso)).getUTCDay(); // 0=Sun, 6=Sat
+}
+
+export function isWeekend(iso) {
+  const dow = getIsoWeekday(iso);
+  return dow === 0 || dow === 6;
+}
+
+export function resolveAutoCalendarContext(iso, customCalendar = DEFAULT_AUTO_CALENDAR) {
+  const examMatch = customCalendar.examWeeks.find(
+    (w) => diffDays(w.start, iso) >= 0 && diffDays(iso, w.end) >= 0
+  );
+  if (examMatch) {
+    return { autoOverloadMode: 'exam_week', calendarTag: examMatch.label, capacityMultiplier: 1 };
+  }
+  const vacMatch = customCalendar.vacationBoosts.find(
+    (w) => diffDays(w.start, iso) >= 0 && diffDays(iso, w.end) >= 0
+  );
+  if (vacMatch) {
+    return { autoOverloadMode: 'normal', calendarTag: vacMatch.label, capacityMultiplier: 1.15 };
+  }
+  if (isWeekend(iso)) {
+    return {
+      autoOverloadMode: 'normal',
+      calendarTag: getIsoWeekday(iso) === 0 ? '周日深度学习 + 自动周复盘' : '周六深度学习加练',
+      capacityMultiplier: 1.2
+    };
+  }
+  return { autoOverloadMode: 'normal', calendarTag: '工作日标准节奏', capacityMultiplier: 1 };
+}
+
+/**
+ * Generates concrete, directly actionable step descriptions for each session slice
+ * so the user opens the app and immediately knows the exact step to execute without thinking.
+ */
+function buildConcreteStepTitle(unit, sessionIndex, totalSessions) {
+  if (totalSessions <= 1) {
+    return `${unit.chapter} · ${unit.title}`;
+  }
+  const ratio = sessionIndex / totalSessions;
+  let stepAction = '';
+  if (unit.subject === 'math1') {
+    if (unit.phase === 'foundation') {
+      stepAction =
+        sessionIndex === 1
+          ? '听课精讲 + 梳理核心定义与公式（听课:刷题 1:2）'
+          : ratio <= 0.6
+          ? '精刷《基础30讲》例题 + 1000题 A组基础过关'
+          : '1000题 A组综合演练 + 易错计算复盘';
+    } else if (unit.phase === 'intensive') {
+      stepAction =
+        ratio <= 0.45
+          ? '《强化36讲》专题方法论 + 典型母题精析'
+          : '1000题 B/C组限时专题突破 + 归纳解题模板';
+    } else if (unit.phase === 'past_papers') {
+      stepAction =
+        sessionIndex % 2 === 1
+          ? '上午 08:30–11:30 限时 3h 整套真题模拟'
+          : '昨日真题逐题订正 + 薄弱知识点回炉';
+    } else {
+      stepAction = '李林 6/4 套卷限时全真模考 + 错题本高频速览';
+    }
+  } else if (unit.subject === 'mech841') {
+    if (unit.phase === 'foundation') {
+      stepAction =
+        ratio <= 0.5
+          ? '通读孙桓教材对应小节 + 整理考纲概念笔记'
+          : '完成教材例题推演 + 课后基础概念题';
+    } else if (unit.phase === 'intensive') {
+      stepAction =
+        ratio <= 0.4
+          ? '吃透孙桓核心定理与作图步骤（规范标注）'
+          : '精刷孙桓课后精选习题 + 总结 841 计算模板';
+    } else if (unit.phase === 'past_papers') {
+      stepAction =
+        sessionIndex % 2 === 1
+          ? '下午 14:00–16:30 西电 841 历年真题限时演练'
+          : '高频画图（瞬心/速度/连杆/凸轮）与轮系错题复盘';
+    } else {
+      stepAction = '841 全真限时模考 + 圆规直尺作图与公式核对';
+    }
+  } else if (unit.subject === 'english1') {
+    stepAction = unit.title;
+  } else {
+    stepAction = unit.title;
+  }
+
+  return `${unit.chapter} · ${stepAction}（第 ${sessionIndex}/${totalSessions} 步）`;
+}
+
+/**
+ * Expand unit definitions for a phase & subject into an ordered concrete session queue.
  */
 function buildSubjectSessionQueue(units, phaseCode, subject, tier) {
   const matching = units.filter(
@@ -18,7 +125,7 @@ function buildSubjectSessionQueue(units, phaseCode, subject, tier) {
         tier: u.tier,
         book: u.book,
         chapter: u.chapter,
-        title: total > 1 ? `${u.chapter} · ${u.title}（${s}/${total}）` : `${u.chapter} · ${u.title}`,
+        title: buildConcreteStepTitle(u, s, total),
         sourceRef: `${u.book} · ${u.chapter}`,
         recommendedSlot: u.recommendedSlot ?? '09:00-11:00',
         estimatedMinutes: u.estimatedMinutes,
@@ -32,16 +139,13 @@ function buildSubjectSessionQueue(units, phaseCode, subject, tier) {
 
 /**
  * Generates exact day-by-day plans for the entire 361-day 2028 Kaoyan timeline (2026-12-24 -> 2027-12-19)
- * plus exam day metadata (2027-12-20). Pure & deterministic.
- *
- * @param {object} syllabus Parsed study_syllabus_2028.json
- * @param {object} [options]
- * @param {Record<string, 'normal'|'exam_week'|'full_lab'>} [options.overloadDates]
- * @param {Array<object>} [options.mistakeCards]
+ * plus optional pre-start warmup days if `asOfDate < startDate`, and optional automatic university calendar
+ * weekday/weekend/exam-week adaptation (`autoCalendar`). Pure & deterministic.
  */
 export function generateFullSchedule(syllabus, options = {}) {
   const overloadDates = options.overloadDates ?? {};
   const mistakeCards = options.mistakeCards ?? [];
+  const autoCalendar = options.autoCalendar ?? false;
   const startDate = syllabus.profile.startDate;
   const asOfDate = options.asOfDate ?? startDate;
   const examDate = syllabus.profile.examDate;
@@ -57,20 +161,18 @@ export function generateFullSchedule(syllabus, options = {}) {
 
   // Pre-build session queues per phase/subject/tier
   const queues = {};
+  const cursors = {};
   const subjects = ['math1', 'mech841', 'english1', 'politics'];
   for (const phase of syllabus.phases) {
     queues[phase.code] = { core: {}, flexible: {} };
-    for (const subj of subjects) {
-      queues[phase.code].core[subj] = buildSubjectSessionQueue(syllabus.units, phase.code, subj, 'core');
-      queues[phase.code].flexible[subj] = buildSubjectSessionQueue(syllabus.units, phase.code, subj, 'flexible');
-    }
-  }
-  const cursors = {};
-  for (const phase of syllabus.phases) {
     cursors[phase.code] = {
       core: { math1: 0, mech841: 0, english1: 0, politics: 0 },
       flexible: { math1: 0, mech841: 0, english1: 0, politics: 0 }
     };
+    for (const subj of subjects) {
+      queues[phase.code].core[subj] = buildSubjectSessionQueue(syllabus.units, phase.code, subj, 'core');
+      queues[phase.code].flexible[subj] = buildSubjectSessionQueue(syllabus.units, phase.code, subj, 'flexible');
+    }
   }
 
   const days = [];
@@ -81,21 +183,34 @@ export function generateFullSchedule(syllabus, options = {}) {
       throw new Error(`Date ${date} is not covered by any phase in syllabus`);
     }
 
-    const overloadMode = overloadDates[date] ?? 'normal';
+    const calCtx = autoCalendar
+      ? resolveAutoCalendarContext(date)
+      : { autoOverloadMode: 'normal', calendarTag: '标准节奏', capacityMultiplier: 1 };
+
+    // Explicit user override takes precedence; otherwise auto-calendar decides seamlessly
+    const overloadMode = overloadDates[date] ?? calCtx.autoOverloadMode;
     const isDeLoaded = overloadMode !== 'normal';
     const politicsActive =
       !phase.politicsStartDate || diffDays(phase.politicsStartDate, date) >= 0;
 
+    const round5 = (n) => Math.max(15, Math.round(n / 5) * 5);
+    const mult = isDeLoaded ? 1 : calCtx.capacityMultiplier;
+
     const targetMinutes = {
-      math1: isDeLoaded ? phase.deLoadBaseline.math1 : phase.dailyTargetMinutes.math1,
-      mech841: isDeLoaded ? phase.deLoadBaseline.mech841 : phase.dailyTargetMinutes.mech841,
-      english1: isDeLoaded ? phase.deLoadBaseline.english1 : phase.dailyTargetMinutes.english1,
-      politics:
-        politicsActive
-          ? isDeLoaded
-            ? phase.deLoadBaseline.politics
-            : phase.dailyTargetMinutes.politics
-          : 0
+      math1: isDeLoaded
+        ? phase.deLoadBaseline.math1
+        : round5(phase.dailyTargetMinutes.math1 * mult),
+      mech841: isDeLoaded
+        ? phase.deLoadBaseline.mech841
+        : round5(phase.dailyTargetMinutes.mech841 * mult),
+      english1: isDeLoaded
+        ? phase.deLoadBaseline.english1
+        : round5(phase.dailyTargetMinutes.english1 * (mult > 1 ? 1.1 : 1)),
+      politics: politicsActive
+        ? isDeLoaded
+          ? phase.deLoadBaseline.politics
+          : phase.dailyTargetMinutes.politics
+        : 0
     };
 
     const tasks = [];
@@ -123,7 +238,12 @@ export function generateFullSchedule(syllabus, options = {}) {
           tier: 'core',
           unitKey: `deload-${phase.code}-${subj}`,
           title: label,
-          sourceRef: overloadMode === 'exam_week' ? '本科期末周降载保底模式' : '实验满课日降载保底模式',
+          sourceRef:
+            overloadMode === 'exam_week'
+              ? calCtx.autoOverloadMode === 'exam_week'
+                ? '校历自动识别期末周 · 保底防雪崩'
+                : '本科期末周降载保底模式'
+              : '实验满课日降载保底模式',
           recommendedSlot: subj === 'math1' ? '08:30-09:10' : '21:00-21:30',
           estimatedMinutes: budget,
           actualMinutes: 0,
@@ -160,28 +280,45 @@ export function generateFullSchedule(syllabus, options = {}) {
       tasks.push(mt);
     }
 
-    // 3. Flexible tasks (skipped on de-loaded days; compressed first during rollover)
+    // 3. Flexible tasks (skipped on de-loaded days; Sunday auto-adds Weekly Review & Error Sweep)
     if (!isDeLoaded) {
-      for (const subj of subjects) {
-        const fq = queues[phase.code].flexible[subj];
-        if (fq.length === 0) continue;
-        const curIdx = cursors[phase.code].flexible[subj];
-        const item = fq[Math.min(curIdx, fq.length - 1)];
-        cursors[phase.code].flexible[subj] = curIdx + 1;
+      if (autoCalendar && getIsoWeekday(date) === 0) {
         tasks.push({
-          id: `t-${date}-${taskSeq++}`,
+          id: `t-${date}-sun-review`,
           planDate: date,
-          subject: subj,
+          subject: 'math1',
           tier: 'flexible',
-          unitKey: item.unitKey,
-          title: item.title,
-          sourceRef: item.sourceRef,
-          recommendedSlot: item.recommendedSlot,
-          estimatedMinutes: item.estimatedMinutes,
+          unitKey: 'auto-sunday-review',
+          title: '周日自动复盘：一键打包周数据 Prompt + 本周错题本速扫',
+          sourceRef: '系统自动编排 · 每周日晚复盘',
+          recommendedSlot: '21:00-21:30',
+          estimatedMinutes: 30,
           actualMinutes: 0,
           status: 'pending',
           rolloverCount: 0
         });
+      } else {
+        for (const subj of subjects) {
+          const fq = queues[phase.code].flexible[subj];
+          if (fq.length === 0) continue;
+          const curIdx = cursors[phase.code].flexible[subj];
+          const item = fq[Math.min(curIdx, fq.length - 1)];
+          cursors[phase.code].flexible[subj] = curIdx + 1;
+          tasks.push({
+            id: `t-${date}-${taskSeq++}`,
+            planDate: date,
+            subject: subj,
+            tier: 'flexible',
+            unitKey: item.unitKey,
+            title: item.title,
+            sourceRef: item.sourceRef,
+            recommendedSlot: item.recommendedSlot,
+            estimatedMinutes: item.estimatedMinutes,
+            actualMinutes: 0,
+            status: 'pending',
+            rolloverCount: 0
+          });
+        }
       }
     }
 
@@ -190,6 +327,8 @@ export function generateFullSchedule(syllabus, options = {}) {
       .filter((m) => m.daysRemaining >= 0)
       .sort((a, b) => a.daysRemaining - b.daysRemaining);
 
+    const todayMilestone = syllabus.milestones.find((m) => m.date === date) ?? null;
+
     days.push({
       dayIndex: idx + 1,
       date,
@@ -197,6 +336,9 @@ export function generateFullSchedule(syllabus, options = {}) {
       phaseCode: phase.code,
       phaseName: phase.name,
       overloadMode,
+      calendarTag: calCtx.calendarTag,
+      isAutoDeLoaded: autoCalendar && !overloadDates[date] && calCtx.autoOverloadMode !== 'normal',
+      todayMilestone,
       targetMinutes,
       actualMinutes: { math1: 0, mech841: 0, english1: 0, politics: 0 },
       vocabCheckedIn: false,
@@ -211,6 +353,82 @@ export function generateFullSchedule(syllabus, options = {}) {
     totalStudyDays: days.length,
     milestones: syllabus.milestones,
     days
+  };
+}
+
+/**
+ * Generates an automatic single-day pre-start warmup plan if the real system date
+ * is earlier than `2026-12-24`, so the user always gets an instant date-based plan.
+ */
+export function buildPreStartWarmupDay(date, examDate, milestones = []) {
+  const weekend = isWeekend(date);
+  return {
+    dayIndex: 0,
+    date,
+    daysUntilExam: diffDays(date, examDate),
+    phaseCode: 'foundation',
+    phaseName: '考前预热',
+    overloadMode: 'normal',
+    calendarTag: weekend ? '周末轻量预热' : '工作日轻量预热',
+    isAutoDeLoaded: false,
+    todayMilestone: null,
+    targetMinutes: {
+      math1: weekend ? 90 : 60,
+      mech841: weekend ? 45 : 30,
+      english1: 45,
+      politics: 0
+    },
+    actualMinutes: { math1: 0, mech841: 0, english1: 0, politics: 0 },
+    vocabCheckedIn: false,
+    tasks: [
+      {
+        id: `warmup-${date}-1`,
+        planDate: date,
+        subject: 'math1',
+        tier: 'core',
+        unitKey: 'warmup-math1',
+        title: '高数前置热身：函数、极限与基本求导公式速览（张宇30讲预习）',
+        sourceRef: '系统按当前日期自动生成的预热计划',
+        recommendedSlot: '09:00-10:00',
+        estimatedMinutes: weekend ? 90 : 60,
+        actualMinutes: 0,
+        status: 'pending',
+        rolloverCount: 0
+      },
+      {
+        id: `warmup-${date}-2`,
+        planDate: date,
+        subject: 'mech841',
+        tier: 'core',
+        unitKey: 'warmup-mech841',
+        title: '841 前置热身：浏览孙桓《机械原理》目录与西电考纲章节',
+        sourceRef: '系统按当前日期自动生成的预热计划',
+        recommendedSlot: '15:00-15:30',
+        estimatedMinutes: weekend ? 45 : 30,
+        actualMinutes: 0,
+        status: 'pending',
+        rolloverCount: 0
+      },
+      {
+        id: `warmup-${date}-3`,
+        planDate: date,
+        subject: 'english1',
+        tier: 'core',
+        unitKey: 'warmup-english1',
+        title: '红宝书 / 墨墨核心词每日循环 50 词',
+        sourceRef: '系统按当前日期自动生成的预热计划',
+        recommendedSlot: '19:30-20:15',
+        estimatedMinutes: 45,
+        actualMinutes: 0,
+        status: 'pending',
+        rolloverCount: 0
+      }
+    ],
+    upcomingMilestones: milestones
+      .map((m) => ({ ...m, daysRemaining: diffDays(date, m.date) }))
+      .filter((m) => m.daysRemaining >= 0)
+      .sort((a, b) => a.daysRemaining - b.daysRemaining)
+      .slice(0, 3)
   };
 }
 
@@ -258,9 +476,6 @@ export function evaluateDayStatus(dayPlan) {
 
 /**
  * Anti-avalanche Dynamic Rollover at 24:00 for unfinished core tasks.
- * Strategies:
- *   - 'defer_next_day': Move unfinished core tasks to T+1 and compress T+1 flexible tasks first.
- *   - 'spread_phase': Evenly distribute unfinished core tasks across remaining normal days in the current phase.
  */
 export function rolloverUnfinishedTasks(schedule, fromDate, strategy = 'defer_next_day') {
   if (strategy !== 'defer_next_day' && strategy !== 'spread_phase') {
@@ -320,21 +535,29 @@ export function rolloverUnfinishedTasks(schedule, fromDate, strategy = 'defer_ne
       nextDay.targetMinutes[clone.subject] =
         (nextDay.targetMinutes[clone.subject] ?? 0) + clone.estimatedMinutes;
       incomingMinutes += clone.estimatedMinutes;
-      movedTasks.push({ fromDate, toDate: nextDay.date, taskId: clone.id, subject: clone.subject, minutes: clone.estimatedMinutes });
+      movedTasks.push({
+        fromDate,
+        toDate: nextDay.date,
+        taskId: clone.id,
+        subject: clone.subject,
+        minutes: clone.estimatedMinutes
+      });
     }
 
-    // Compress flexible tasks on T+1 first to absorb load and prevent avalanche
     let minutesToTrim = incomingMinutes;
     for (const ft of nextDay.tasks) {
       if (minutesToTrim <= 0) break;
       if (ft.tier === 'flexible' && ft.status === 'pending') {
         ft.status = 'skipped';
         minutesToTrim -= ft.estimatedMinutes;
-        compressedFlexibleTasks.push({ date: nextDay.date, taskId: ft.id, savedMinutes: ft.estimatedMinutes });
+        compressedFlexibleTasks.push({
+          date: nextDay.date,
+          taskId: ft.id,
+          savedMinutes: ft.estimatedMinutes
+        });
       }
     }
   } else {
-    // 'spread_phase': evenly spread unfinished core minutes across remaining non-overloaded days in same phase
     const phaseCandidates = nextDays
       .slice(sourceIdx + 1)
       .filter((d) => d.phaseCode === sourceDay.phaseCode && d.overloadMode === 'normal');
@@ -344,10 +567,12 @@ export function rolloverUnfinishedTasks(schedule, fromDate, strategy = 'defer_ne
       return { schedule: { ...schedule, days: nextDays }, movedTasks: [], compressedFlexibleTasks: [] };
     }
 
-    // Spread each unfinished task across up to 3 upcoming days (minimum 20-min slice)
     for (const task of unfinishedCore) {
       task.status = 'deferred';
-      const sliceCount = Math.min(targets.length, Math.max(1, Math.min(4, Math.floor(task.estimatedMinutes / 30))));
+      const sliceCount = Math.min(
+        targets.length,
+        Math.max(1, Math.min(4, Math.floor(task.estimatedMinutes / 30)))
+      );
       const baseSlice = Math.floor(task.estimatedMinutes / sliceCount);
       let remainder = task.estimatedMinutes - baseSlice * sliceCount;
 
@@ -368,13 +593,22 @@ export function rolloverUnfinishedTasks(schedule, fromDate, strategy = 'defer_ne
         targetDay.tasks.push(sliceTask);
         targetDay.targetMinutes[sliceTask.subject] =
           (targetDay.targetMinutes[sliceTask.subject] ?? 0) + mins;
-        movedTasks.push({ fromDate, toDate: targetDay.date, taskId: sliceTask.id, subject: sliceTask.subject, minutes: mins });
+        movedTasks.push({
+          fromDate,
+          toDate: targetDay.date,
+          taskId: sliceTask.id,
+          subject: sliceTask.subject,
+          minutes: mins
+        });
 
-        // Trim matching flexible task if present
         const flex = targetDay.tasks.find((t) => t.tier === 'flexible' && t.status === 'pending');
         if (flex && mins >= flex.estimatedMinutes) {
           flex.status = 'skipped';
-          compressedFlexibleTasks.push({ date: targetDay.date, taskId: flex.id, savedMinutes: flex.estimatedMinutes });
+          compressedFlexibleTasks.push({
+            date: targetDay.date,
+            taskId: flex.id,
+            savedMinutes: flex.estimatedMinutes
+          });
         }
       }
     }
@@ -388,14 +622,48 @@ export function rolloverUnfinishedTasks(schedule, fromDate, strategy = 'defer_ne
 }
 
 /**
- * Detects subjects lagging > 3 days behind baseline plan (counts distinct past days with unfinished core work).
+ * Zero-effort automatic schedule healing as of `todayIso`:
+ * Automatically detects yesterday's unfinished core items and chooses the safest strategy
+ * (<=2 lag days -> defer_next_day compressing flexible; >=3 lag days -> spread_phase).
+ */
+export function autoHealScheduleForToday(schedule, todayIso) {
+  const yesterday = addDays(todayIso, -1);
+  const yDay = schedule.days.find((d) => d.date === yesterday);
+  if (!yDay) {
+    return { healed: false, strategy: null, summary: null, schedule, movedTasks: [], compressedFlexibleTasks: [] };
+  }
+  const hasUnfinishedYesterday = yDay.tasks.some(
+    (t) => t.tier === 'core' && t.status === 'pending'
+  );
+  if (!hasUnfinishedYesterday) {
+    return { healed: false, strategy: null, summary: null, schedule, movedTasks: [], compressedFlexibleTasks: [] };
+  }
+
+  const lag = detectSubjectLag(schedule, todayIso);
+  const maxLag = Math.max(...Object.values(lag.lagDaysBySubject));
+  const strategy = maxLag >= 3 ? 'spread_phase' : 'defer_next_day';
+  const res = rolloverUnfinishedTasks(schedule, yesterday, strategy);
+
+  return {
+    healed: res.movedTasks.length > 0,
+    strategy,
+    summary:
+      strategy === 'spread_phase'
+        ? `已自动将 ${yesterday} 未完成项均匀分摊至后续常规学习日（避开期末周）`
+        : `已自动将 ${yesterday} 未完成核心项顺延至今日，并压缩弹性任务防超载`,
+    ...res
+  };
+}
+
+/**
+ * Detects subjects lagging > 3 days behind baseline plan.
  */
 export function detectSubjectLag(schedule, asOfDate) {
   const subjects = ['math1', 'mech841', 'english1', 'politics'];
   const lagDaysBySubject = { math1: 0, mech841: 0, english1: 0, politics: 0 };
 
   for (const day of schedule.days) {
-    if (diffDays(day.date, asOfDate) <= 0) continue; // only strictly past days
+    if (diffDays(day.date, asOfDate) <= 0) continue;
     for (const subj of subjects) {
       const hasUnfinished = day.tasks.some(
         (t) =>
@@ -415,7 +683,7 @@ export function detectSubjectLag(schedule, asOfDate) {
       subject: s,
       lagDays: lagDaysBySubject[s],
       severity: 'red',
-      message: `${schedule.profile.subjects[s].name}已落后原计划 ${lagDaysBySubject[s]} 天，建议切换「均匀分摊至本阶段剩余天数」重排。`
+      message: `${schedule.profile.subjects[s].name}已落后原计划 ${lagDaysBySubject[s]} 天，系统可一键均匀分摊重排。`
     }));
 
   return { lagDaysBySubject, alerts };
@@ -460,7 +728,7 @@ export function checkMathRatioGuardrail(days, asOfDate, windowDays = 7) {
     threshold,
     triggered,
     message: triggered
-      ? `近 ${windowDays} 天数学一有效时长占比 ${(ratio * 100).toFixed(1)}%，低于 40% 护栏，建议明日优先保障上午数学块。`
+      ? `近 ${windowDays} 天数学一有效时长占比 ${(ratio * 100).toFixed(1)}%，低于 40% 护栏，明日已优先保障上午数学块。`
       : null
   };
 }
