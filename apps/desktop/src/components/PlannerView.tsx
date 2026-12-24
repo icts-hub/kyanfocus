@@ -33,7 +33,7 @@ export function PlannerView() {
   );
 
   return (
-    <div className="kf-scroll flex h-full flex-1 flex-col gap-5 px-11 pb-10 pt-8">
+    <div className="kf-scroll flex h-full flex-1 flex-col gap-5 px-11 pb-10 pt-14">
       <header className="flex items-center justify-between gap-4">
         <div>
           <h1
@@ -62,14 +62,14 @@ export function PlannerView() {
             type="button"
             whileTap={TAP_FEEDBACK}
             transition={IOS_SPRING}
-            onClick={() => store.openSheet('rollover')}
+            onClick={() => store.openSheet('shelve')}
             className="rounded-full px-3.5 py-1.5 text-[12px]"
             style={{
               background: 'var(--kf-fill-control)',
               color: 'var(--kf-text-secondary)'
             }}
           >
-            手动顺延微调
+            搁置 / 择日重排
           </motion.button>
         </div>
       </header>
@@ -107,14 +107,16 @@ export function PlannerView() {
             day.targetMinutes.english1 +
             day.targetMinutes.politics;
           const isSelected = day.date === store.selectedDate;
-          const isDeLoaded = day.overloadMode !== 'normal';
+          const isShelved = Boolean(day.isShelved || day.overloadMode === 'shelved');
+          const isDeLoaded = !isShelved && day.overloadMode !== 'normal';
 
           return (
             <div
               key={day.date}
               className="kf-surface-card flex items-center justify-between gap-4 px-5 py-3.5"
               style={{
-                borderColor: isSelected ? 'var(--kf-accent-blue)' : undefined
+                borderColor: isSelected ? 'var(--kf-accent-blue)' : undefined,
+                opacity: isShelved ? 0.72 : 1
               }}
             >
               <div
@@ -132,13 +134,13 @@ export function PlannerView() {
                     {day.date}
                   </span>
                   <span className="kf-tabular text-[11px]" style={{ color: 'var(--kf-text-tertiary)' }}>
-                    {day.phaseName} · Day {day.dayIndex} · 共 {totalMins}m
+                    {day.phaseName} · Day {day.dayIndex} · {isShelved ? '休战 0m' : `共 ${totalMins}m`}
                   </span>
                   {day.calendarTag && day.calendarTag !== '工作日标准节奏' && (
                     <span
                       className="rounded-full px-2 py-0.5 text-[11px]"
                       style={
-                        isDeLoaded
+                        isDeLoaded || isShelved
                           ? { background: 'rgba(0, 122, 255, 0.10)', color: 'var(--kf-accent-blue)' }
                           : { background: 'var(--kf-fill-control)', color: 'var(--kf-text-secondary)' }
                       }
@@ -156,41 +158,59 @@ export function PlannerView() {
                   )}
                 </div>
                 <div className="mt-1 truncate text-[12px]" style={{ color: 'var(--kf-text-secondary)' }}>
-                  {core.map((c) => c.title).join('  ·  ')}
+                  {isShelved
+                    ? `已搁置休战 · 0 任务、无红标（将于 ${day.shelvedResumeDate ?? '恢复日'} 自动接续重排）`
+                    : core.map((c) => c.title).join('  ·  ')}
                 </div>
               </div>
 
               <div className="flex shrink-0 items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() =>
-                    store.toggleOverloadMode(
-                      day.date,
-                      day.overloadMode === 'normal' ? 'exam_week' : 'normal'
-                    )
-                  }
-                  className="rounded-full px-3 py-1 text-[12px]"
-                  style={{
-                    background: 'var(--kf-fill-control)',
-                    color: 'var(--kf-text-secondary)'
-                  }}
-                >
-                  {isDeLoaded ? '改回标准' : '切保底'}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    store.setSelectedDate(day.date);
-                    store.setActiveTab('today');
-                  }}
-                  className="rounded-full px-3 py-1 text-[12px] font-medium"
-                  style={{
-                    background: 'rgba(0, 122, 255, 0.11)',
-                    color: 'var(--kf-accent-blue)'
-                  }}
-                >
-                  执行该日
-                </button>
+                {isShelved ? (
+                  <button
+                    type="button"
+                    onClick={() => store.resumeEarlyFromDate(day.date)}
+                    className="rounded-full px-3 py-1 text-[12px] font-medium"
+                    style={{
+                      background: 'rgba(0, 122, 255, 0.11)',
+                      color: 'var(--kf-accent-blue)'
+                    }}
+                  >
+                    从此日恢复
+                  </button>
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        store.toggleOverloadMode(
+                          day.date,
+                          day.overloadMode === 'normal' ? 'exam_week' : 'normal'
+                        )
+                      }
+                      className="rounded-full px-3 py-1 text-[12px]"
+                      style={{
+                        background: 'var(--kf-fill-control)',
+                        color: 'var(--kf-text-secondary)'
+                      }}
+                    >
+                      {isDeLoaded ? '改回标准' : '切保底'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        store.setSelectedDate(day.date);
+                        store.setActiveTab('today');
+                      }}
+                      className="rounded-full px-3 py-1 text-[12px] font-medium"
+                      style={{
+                        background: 'rgba(0, 122, 255, 0.11)',
+                        color: 'var(--kf-accent-blue)'
+                      }}
+                    >
+                      执行该日
+                    </button>
+                  </>
+                )}
               </div>
             </div>
           );

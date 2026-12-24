@@ -127,7 +127,24 @@ export function parseSpotlightCommand(rawInput) {
     };
   }
 
-  // 2. Defer / rollover: "延 机械原理" / "顺延 数学 分摊"
+  // 2. Shelve / pause & reflow: "搁置 5 天" / "暂停 7" / "从今天重排" / "重排计划"
+  const shelveMatch = /^(?:搁置|暂停|休战|停学)\s*(\d+)\s*(?:天|日|d)?$/i.exec(input);
+  if (shelveMatch) {
+    const days = Math.max(1, Math.min(60, Number(shelveMatch[1])));
+    return {
+      type: 'shelve_days',
+      days,
+      raw: input
+    };
+  }
+  if (/^(?:从今天重排|重排计划|重新排程|归档重排|恢复学习)$/.test(input)) {
+    return {
+      type: 'reflow_from_today',
+      raw: input
+    };
+  }
+
+  // 3. Defer / rollover: "延 机械原理" / "顺延 数学 分摊"
   const deferMatch = /^(?:延|顺延|推迟|重排)\s+(.*)$/i.exec(input);
   if (deferMatch) {
     const rest = deferMatch[1];

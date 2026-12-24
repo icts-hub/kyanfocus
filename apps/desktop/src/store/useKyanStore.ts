@@ -6,18 +6,22 @@ import {
   buildPreStartWarmupDay,
   evaluateDayStatus,
   rolloverUnfinishedTasks,
+  detectShelvedGap,
+  mergeShelvedRanges,
   autoHealScheduleForToday,
   detectSubjectLag,
   checkMathRatioGuardrail,
   scheduleNextMistakeReview,
   evaluateLowFrictionTrigger,
   addDays,
+  diffDays,
   type DailyPlan,
   type FullSchedule,
   type MasteryLevel,
   type OverloadMode,
   type RolloverStrategy,
   type ScheduledTask,
+  type ShelvedRange,
   type SubjectCode
 } from '@scheduler';
 import {
@@ -107,6 +111,7 @@ interface KyanStoreState {
 
   // Core Schedule State
   overloadDates: Record<string, OverloadMode>;
+  shelvedRanges: ShelvedRange[];
   completedTaskIds: Record<string, boolean>;
   skippedTaskIds: Record<string, boolean>;
   vocabCheckedDates: Record<string, boolean>;
@@ -127,7 +132,7 @@ interface KyanStoreState {
 
   // Modals & Sheets
   spotlightOpen: boolean;
-  activeSheet: null | 'mistake' | 'thought' | 'microStart' | 'rollover' | 'settings';
+  activeSheet: null | 'mistake' | 'thought' | 'microStart' | 'rollover' | 'shelve' | 'settings';
   draftMistakeImage: string | null;
   draftMistakePrefill: Partial<MistakeItem> | null;
   toastMessage: string | null;
@@ -156,6 +161,9 @@ interface KyanStoreState {
   toggleTaskComplete: (task: ScheduledTask) => void;
   toggleOverloadMode: (date: string, mode?: OverloadMode) => void;
   applyRollover: (fromDate: string, strategy: RolloverStrategy) => void;
+  shelveAndReflow: (params: { shelveStartDate: string; resumeDate: string; reason?: string }) => void;
+  archiveGapAndReflowToday: (gapStartDate: string, resumeDate?: string) => void;
+  resumeEarlyFromDate: (resumeDate: string) => void;
 
   // Focus & Dynamic Island Actions
   startFocus: (params: { taskId?: string | null; title: string; subject: SubjectCode; minutes: number; mode?: 'standard' | 'micro_start_10m' | 'mock_exam' }) => void;
@@ -327,6 +335,7 @@ export const useKyanStore = create<KyanStoreState>()(
       autoPlanNotice: null,
 
       overloadDates: {},
+      shelvedRanges: [],
       completedTaskIds: { 't-2026-12-24-3': true },
       skippedTaskIds: {},
       vocabCheckedDates: { '2026-12-24': true },
@@ -393,7 +402,10 @@ export const useKyanStore = create<KyanStoreState>()(
 
           const schedule = s.getFullSchedule();
           const heal = autoHealScheduleForToday(schedule, today);
-          if (heal.healed) {
+          if (heal.needsShelveReflow && heal.gap?.hasGap) {
+            // Do NOT dump days of overdue clutter onto today; invite clean 1-click reflow
+            updates.autoPlanNotice = `检测到已搁置 ${heal.gap.idleDays} 天未打卡（${heal.gap.gapStartDate} ~ ${heal.gap.gapEndDate}），点击「搁置重排」即可零欠账从今日重新排程`;
+          } else if (heal.healed) {
             const nextOverrides = { ...s.scheduleOverrides };
             const nextSkipped = { ...s.skippedTaskIds };
             for (const moved of heal.movedTasks) {
@@ -431,6 +443,7 @@ export const useKyanStore = create<KyanStoreState>()(
         const s = get();
         const base = generateFullSchedule(syllabusData, {
           overloadDates: s.overloadDates,
+          shelvedRanges: s.shelvedRanges,
           mistakeCards: s.mistakes,
           asOfDate: s.selectedDate,
           autoCalendar: true
@@ -438,6 +451,9 @@ export const useKyanStore = create<KyanStoreState>()(
 
         // Overlay persisted completion, skipped, rollover tasks, and actual focus minutes
         const days = base.days.map((day) => {
+          if (day.isShelved) {
+            return { ...day, tasks: [] };
+          }
           const extra = s.scheduleOverrides[day.date] ?? [];
           const mergedTasks = [...extra, ...day.tasks].map((t) => ({
             ...t,
@@ -565,6 +581,90 @@ export const useKyanStore = create<KyanStoreState>()(
             ? `已顺延 ${res.movedTasks.length} 项任务至明日，并压缩 ${res.compressedFlexibleTasks.length} 项弹性任务`
             : `已将未完成核心量均匀分摊至未来 ${res.movedTasks.length} 个常规学习切片`
         );
+      },
+
+      shelveAndReflow: ({ shelveStartDate, resumeDate, reason = '暂时没空先搁置' }) => {
+        const s = get();
+        const daysCount = diffDays(shelveStartDate, resumeDate);
+        if (daysCount <= 0) return;
+        const shelveEndDate = addDays(resumeDate, -1);
+        const nextRanges = mergeShelvedRanges([
+          ...s.shelvedRanges,
+          { start: shelveStartDate, end: shelveEndDate, reason }
+        ]);
+
+        // Purge stale rollover overrides from shelveStartDate onward so the reflowed schedule is spotless
+        const nextOverrides: Record<string, ScheduledTask[]> = {};
+        for (const [k, v] of Object.entries(s.scheduleOverrides)) {
+          if (diffDays(k, shelveStartDate) > 0) nextOverrides[k] = v;
+        }
+
+        set({
+          shelvedRanges: nextRanges,
+          scheduleOverrides: nextOverrides,
+          activeSheet: null,
+          autoPlanNotice: `已搁置 ${daysCount} 天（${shelveStartDate} ~ ${shelveEndDate}），全部考纲已从 ${resumeDate} 零欠账重新排程`
+        });
+        get().showToast(`已搁置 ${daysCount} 天 · 计划将于 ${resumeDate} 自动恢复并重排`);
+      },
+
+      archiveGapAndReflowToday: (gapStartDate, resumeDate) => {
+        const targetResume = resumeDate ?? getRealTodayIso();
+        const daysCount = diffDays(gapStartDate, targetResume);
+        if (daysCount <= 0) {
+          get().resumeEarlyFromDate(targetResume);
+          return;
+        }
+        const s = get();
+        const shelveEndDate = addDays(targetResume, -1);
+        const nextRanges = mergeShelvedRanges([
+          ...s.shelvedRanges,
+          { start: gapStartDate, end: shelveEndDate, reason: '回归自动归档搁置期' }
+        ]);
+        const nextOverrides: Record<string, ScheduledTask[]> = {};
+        for (const [k, v] of Object.entries(s.scheduleOverrides)) {
+          if (diffDays(k, gapStartDate) > 0) nextOverrides[k] = v;
+        }
+
+        set({
+          shelvedRanges: nextRanges,
+          scheduleOverrides: nextOverrides,
+          selectedDate: targetResume,
+          activeSheet: null,
+          autoPlanNotice: `已将过去 ${daysCount} 天归档为搁置期，全部剩余计划已从 ${targetResume} 零负担重新排程`
+        });
+        get().showToast(`旧欠账已清零 · 从 ${targetResume} 开启全新重排节奏`);
+      },
+
+      resumeEarlyFromDate: (resumeDate) => {
+        const s = get();
+        const trimmed: ShelvedRange[] = [];
+        for (const r of s.shelvedRanges) {
+          if (diffDays(r.end, resumeDate) > 0) {
+            // Completely before resumeDate -> keep
+            trimmed.push(r);
+          } else if (diffDays(r.start, resumeDate) > 0) {
+            // Starts before resumeDate, overlaps resumeDate -> truncate end to resumeDate - 1
+            trimmed.push({ ...r, end: addDays(resumeDate, -1) });
+          }
+          // Starts on or after resumeDate -> drop so user resumes cleanly!
+        }
+
+        const nextOverloads = { ...s.overloadDates };
+        for (const [d, m] of Object.entries(nextOverloads)) {
+          if (m === 'shelved' && diffDays(resumeDate, d) >= 0) {
+            delete nextOverloads[d];
+          }
+        }
+
+        set({
+          shelvedRanges: mergeShelvedRanges(trimmed),
+          overloadDates: nextOverloads,
+          selectedDate: resumeDate,
+          activeSheet: null,
+          autoPlanNotice: `已于 ${resumeDate} 提前结束搁置，剩余考纲已无缝重排`
+        });
+        get().showToast(`已从 ${resumeDate} 提前恢复学习并重排计划`);
       },
 
       startFocus: ({ taskId = null, title, subject, minutes, mode = 'standard' }) => {
@@ -826,6 +926,7 @@ export function computeDashboardMetrics(store: KyanStoreState) {
   const dayPlan = store.getSelectedDayPlan();
   const dayStatus = evaluateDayStatus(dayPlan);
   const lag = detectSubjectLag(schedule, store.selectedDate);
+  const shelvedGap = detectShelvedGap(schedule, store.selectedDate);
   const mathGuard = checkMathRatioGuardrail(schedule.days, store.selectedDate, 7);
-  return { schedule, dayPlan, dayStatus, lag, mathGuard };
+  return { schedule, dayPlan, dayStatus, lag, shelvedGap, mathGuard };
 }

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Search } from 'lucide-react';
 import {
+  addDays,
   parseSpotlightCommand,
   searchFormulas,
   type RolloverStrategy,
@@ -19,6 +20,7 @@ export function SpotlightModal() {
     setSpotlightOpen,
     startFocus,
     applyRollover,
+    shelveAndReflow,
     selectedDate,
     openSheet,
     addThought,
@@ -53,6 +55,17 @@ export function SpotlightModal() {
         mode: parsed.mode as 'standard' | 'micro_start_10m'
       });
       setSpotlightOpen(false);
+    } else if (type === 'shelve_days') {
+      const days = parsed.days as number;
+      shelveAndReflow({
+        shelveStartDate: selectedDate,
+        resumeDate: addDays(selectedDate, days),
+        reason: `Spotlight 快捷搁置 ${days} 天`
+      });
+      setSpotlightOpen(false);
+    } else if (type === 'reflow_from_today') {
+      setSpotlightOpen(false);
+      openSheet('shelve');
     } else if (type === 'defer_subject') {
       applyRollover(selectedDate, parsed.strategy as RolloverStrategy);
       setSpotlightOpen(false);
@@ -108,7 +121,7 @@ export function SpotlightModal() {
               if (e.key === 'Escape') setSpotlightOpen(false);
               if (e.key === 'Enter') executeCommand();
             }}
-            placeholder="开 50 数学 · 延 机械原理 分摊 · 记 错题 1000题 P14 · 杂 取快递 · 搜 自由度"
+            placeholder="开 50 数学 · 搁置 7 天 · 从今天重排 · 记 错题 1000题 P14 · 杂 取快递 · 搜 自由度"
             className="w-full bg-transparent text-[18px] outline-none placeholder:text-[var(--kf-text-tertiary)]"
             style={{ color: 'var(--kf-text-primary)' }}
           />
@@ -135,6 +148,10 @@ export function SpotlightModal() {
                 <div className="truncate text-[14px] font-medium" style={{ color: 'var(--kf-accent-blue)' }}>
                   {parsed.type === 'start_focus'
                     ? `开启 ${parsed.minutes} 分钟「${parsed.subjectLabel}」专注并同步锁机`
+                    : parsed.type === 'shelve_days'
+                    ? `先搁置 ${parsed.days} 天（0 任务无红标），从 ${addDays(selectedDate, parsed.days as number)} 自动重排剩余计划`
+                    : parsed.type === 'reflow_from_today'
+                    ? `打开搁置与重排面板，清空旧欠账并从今日重新排程`
                     : parsed.type === 'defer_subject'
                     ? `按「${parsed.strategy === 'spread_phase' ? '均匀分摊本阶段' : '顺延至明日'}」重排 ${parsed.subjectLabel}`
                     : parsed.type === 'log_mistake'
@@ -160,7 +177,7 @@ export function SpotlightModal() {
             <div className="flex flex-col gap-1">
               {[
                 { cmd: '开 50 数学', desc: '立即开启 50 分钟数学一专注并唤起灵动岛' },
-                { cmd: '延 机械原理 分摊', desc: '将未完成 841 机械原理核心量均匀分摊至本阶段剩余天数' },
+                { cmd: '搁置 7 天', desc: '暂时没空先休战 7 天（0 任务无红标），到期自动重排全部剩余计划' },
                 { cmd: '记 错题 1000题 P14 #1.8', desc: '预填书名页码直接弹出艾宾浩斯速记抽屉' },
                 { cmd: '杂 下课取机械原理真题快递', desc: '专注中静音暂存，休息时轻推提醒' }
               ].map((ex) => (

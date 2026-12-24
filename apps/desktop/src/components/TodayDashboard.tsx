@@ -1,6 +1,6 @@
 import { motion, AnimatePresence } from 'framer-motion';
-import { Check, Play, Search, Plus, Moon, Sun, ChevronLeft, ChevronRight } from 'lucide-react';
-import { addDays, type DailyPlan, type ScheduledTask } from '@scheduler';
+import { Check, Play, Search, Plus, Moon, Sun, ChevronLeft, ChevronRight, CalendarClock } from 'lucide-react';
+import { addDays, diffDays, type DailyPlan, type ScheduledTask, type ShelvedGapInfo } from '@scheduler';
 import { useKyanStore, getRealTodayIso, type TodaySubTab } from '../store/useKyanStore';
 import { ThreeRings } from './ThreeRings';
 import { TimelineView } from './TimelineView';
@@ -10,6 +10,7 @@ import { IOS_SPRING, TAP_FEEDBACK } from '../lib/motion';
 interface TodayDashboardProps {
   dayPlan: DailyPlan;
   dayStatus: {
+    isShelved?: boolean;
     rings: { outerMath1: number; middleMech841: number; innerEnglish1: number };
     mathMet: boolean;
     englishVocabMet: boolean;
@@ -18,6 +19,7 @@ interface TodayDashboardProps {
     threeRingsClosed: boolean;
   };
   lagAlerts: Array<{ subject: string; lagDays: number; message: string }>;
+  shelvedGap: ShelvedGapInfo;
   mathGuard: { ratio: number; triggered: boolean; message: string | null };
   diurnalLabel: string;
 }
@@ -34,6 +36,7 @@ export function TodayDashboard({
   dayPlan,
   dayStatus,
   lagAlerts,
+  shelvedGap,
   mathGuard,
   diurnalLabel
 }: TodayDashboardProps) {
@@ -52,10 +55,17 @@ export function TodayDashboard({
     toggleOverloadMode,
     startFocus,
     reviewMistakeCard,
+    archiveGapAndReflowToday,
+    resumeEarlyFromDate,
+    getFullSchedule,
     activeFocus
   } = useKyanStore();
 
   const isViewingRealToday = selectedDate === getRealTodayIso();
+  const isShelvedDay = Boolean(dayPlan.isShelved || dayPlan.overloadMode === 'shelved');
+  const resumeDayPlan = isShelvedDay && dayPlan.shelvedResumeDate
+    ? getFullSchedule().days.find((d) => d.date === dayPlan.shelvedResumeDate) ?? null
+    : null;
 
   const coreTasks = dayPlan.tasks.filter((t) => t.tier === 'core');
   const dueMistakes = dayPlan.tasks.filter((t) => t.tier === 'ebbinghaus');
@@ -66,8 +76,8 @@ export function TodayDashboard({
     Number(dayStatus.englishVocabMet) +
     Number(dayStatus.dueMistakesCleared);
 
-  const isDeLoaded = dayPlan.overloadMode !== 'normal';
-  const showGuardrail = lagAlerts.length > 0 || mathGuard.triggered;
+  const isDeLoaded = !isShelvedDay && dayPlan.overloadMode !== 'normal';
+  const showGuardrail = !isShelvedDay && !shelvedGap.hasGap && (lagAlerts.length > 0 || mathGuard.triggered);
   const firstPendingCore = coreTasks.find((t) => t.status !== 'completed');
 
   const handleStartTask = (task: ScheduledTask) => {
@@ -80,7 +90,7 @@ export function TodayDashboard({
   };
 
   return (
-    <div className="kf-scroll flex h-full flex-1 flex-col px-11 pb-10 pt-8">
+    <div className="kf-scroll flex h-full flex-1 flex-col px-11 pb-10 pt-14">
       {/* 1. Serene Header Bar (1:1 Figma 18:198 / 18:366) */}
       <header
         data-tauri-drag-region
@@ -135,7 +145,7 @@ export function TodayDashboard({
           <div
             className="relative grid grid-cols-3 rounded-full p-[3px]"
             style={{
-              width: 248,
+              width: 216,
               height: 32,
               background: 'var(--kf-fill-control)'
             }}
@@ -175,6 +185,24 @@ export function TodayDashboard({
               );
             })}
           </div>
+
+          {/* Subtle monochrome shelve/reflow pill */}
+          <motion.button
+            type="button"
+            whileTap={TAP_FEEDBACK}
+            transition={IOS_SPRING}
+            onClick={() => openSheet('shelve')}
+            title="暂时没空？先搁置几天，回来按新日期自动重排"
+            className="flex h-8 items-center gap-1.5 rounded-full px-3 text-[12px]"
+            style={{
+              background: isShelvedDay ? 'rgba(0, 122, 255, 0.11)' : 'var(--kf-fill-control)',
+              color: isShelvedDay ? 'var(--kf-accent-blue)' : 'var(--kf-text-secondary)',
+              fontWeight: isShelvedDay ? 500 : 400
+            }}
+          >
+            <CalendarClock className="h-3.5 w-3.5" strokeWidth={1.7} />
+            <span>{isShelvedDay ? '休战重排' : '搁置重排'}</span>
+          </motion.button>
 
           {/* Subtle monochrome circular action buttons */}
           <motion.button
@@ -228,8 +256,53 @@ export function TodayDashboard({
         </div>
       </header>
 
+      {/* Zero-Guilt Multi-Day Shelved Gap Banner (Replaces Harsh Backlog Spam) */}
+      <AnimatePresence>
+        {!isShelvedDay && shelvedGap.hasGap && shelvedGap.gapStartDate && (
+          <motion.div
+            initial={{ opacity: 0, y: -6 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -6 }}
+            transition={IOS_SPRING}
+            className="mb-4 flex items-center justify-between gap-3 rounded-[14px] px-4 py-3 text-[12px]"
+            style={{
+              background: 'rgba(0, 122, 255, 0.09)',
+              color: 'var(--kf-accent-blue)'
+            }}
+          >
+            <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+              <span className="font-medium">
+                检测到已搁置 {shelvedGap.idleDays} 天未学习（{shelvedGap.gapStartDate} ~ {shelvedGap.gapEndDate}）
+              </span>
+              <span className="truncate opacity-80">
+                不堆旧欠账、不记红标 — 可直接将这 {shelvedGap.idleDays} 天归档为搁置期，从今日零负担重排剩余全盘计划
+              </span>
+            </div>
+            <div className="flex shrink-0 items-center gap-2">
+              <motion.button
+                type="button"
+                whileTap={TAP_FEEDBACK}
+                transition={IOS_SPRING}
+                onClick={() => archiveGapAndReflowToday(shelvedGap.gapStartDate!, dayPlan.date)}
+                className="rounded-full px-3.5 py-1.5 text-[12px] font-medium text-white"
+                style={{ background: 'var(--kf-accent-blue)' }}
+              >
+                从今日一键重排
+              </motion.button>
+              <button
+                type="button"
+                onClick={() => openSheet('shelve')}
+                className="rounded-full px-2.5 py-1.5 text-[12px] hover:underline"
+              >
+                继续搁置
+              </button>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
       {/* Automatic Administrative Milestone / Auto-Heal Whisper Bar */}
-      {(dayPlan.todayMilestone || autoPlanNotice) && (
+      {(dayPlan.todayMilestone || autoPlanNotice) && !shelvedGap.hasGap && (
         <div
           className="mb-4 flex items-center justify-between gap-3 rounded-[12px] px-4 py-2 text-[12px]"
           style={{
@@ -285,6 +358,114 @@ export function TodayDashboard({
         <TimelineView selectedDate={dayPlan.date} />
       ) : todaySubTab === 'heatmap' ? (
         <HeatmapView />
+      ) : isShelvedDay ? (
+        <div className="flex flex-col gap-5">
+          {/* Serene Zero-Guilt Shelved Pause Card */}
+          <section className="kf-surface-card flex flex-col gap-5 rounded-[20px] px-8 py-7">
+            <div className="flex items-start justify-between gap-4">
+              <div className="flex flex-col gap-1.5">
+                <div className="flex items-center gap-2.5">
+                  <span
+                    className="rounded-full px-2.5 py-0.5 text-[11px] font-medium"
+                    style={{
+                      background: 'rgba(0, 122, 255, 0.11)',
+                      color: 'var(--kf-accent-blue)'
+                    }}
+                  >
+                    已搁置休战
+                  </span>
+                  {dayPlan.shelvedReason && (
+                    <span className="text-[12px]" style={{ color: 'var(--kf-text-tertiary)' }}>
+                      {dayPlan.shelvedReason}
+                    </span>
+                  )}
+                </div>
+                <h2
+                  className="text-[22px] font-semibold tracking-[-0.02em]"
+                  style={{ color: 'var(--kf-text-primary)' }}
+                >
+                  今天安心处理手头的事，考研计划已为你顺延重排
+                </h2>
+                <p className="text-[13px]" style={{ color: 'var(--kf-text-secondary)' }}>
+                  搁置期间 0 任务、不计断签、不留红标。全部未学考纲章节均已保留，将于{' '}
+                  <span className="kf-tabular font-medium" style={{ color: 'var(--kf-accent-blue)' }}>
+                    {dayPlan.shelvedResumeDate}
+                  </span>
+                  （还剩{' '}
+                  <span className="kf-tabular font-medium">
+                    {dayPlan.shelvedResumeDate ? Math.max(1, diffDays(dayPlan.date, dayPlan.shelvedResumeDate)) : 1}
+                  </span>{' '}
+                  天）按剩余考期平滑重排启动。
+                </p>
+              </div>
+            </div>
+
+            <div className="kf-hairline w-full" />
+
+            {/* Resume Day Preview */}
+            {resumeDayPlan && (
+              <div className="flex flex-col gap-2">
+                <div className="flex items-center justify-between text-[12px]">
+                  <span className="font-medium" style={{ color: 'var(--kf-text-secondary)' }}>
+                    {resumeDayPlan.date} 恢复当日预览（{resumeDayPlan.phaseName} · 已重排）
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedDate(resumeDayPlan.date)}
+                    className="font-medium hover:underline"
+                    style={{ color: 'var(--kf-accent-blue)' }}
+                  >
+                    查看重启日全貌 →
+                  </button>
+                </div>
+                <div className="flex flex-col gap-1.5">
+                  {resumeDayPlan.tasks
+                    .filter((t) => t.tier === 'core')
+                    .map((t) => (
+                      <div
+                        key={t.id}
+                        className="flex items-center justify-between rounded-[10px] px-3.5 py-2 text-[13px]"
+                        style={{ background: 'var(--kf-fill-control)' }}
+                      >
+                        <span className="truncate" style={{ color: 'var(--kf-text-primary)' }}>
+                          {t.title}
+                        </span>
+                        <span className="kf-tabular ml-3 shrink-0 text-[12px]" style={{ color: 'var(--kf-text-tertiary)' }}>
+                          {t.estimatedMinutes}m
+                        </span>
+                      </div>
+                    ))}
+                </div>
+              </div>
+            )}
+
+            <div className="flex flex-wrap items-center gap-3 pt-1">
+              <motion.button
+                type="button"
+                whileTap={TAP_FEEDBACK}
+                transition={IOS_SPRING}
+                onClick={() => resumeEarlyFromDate(dayPlan.date)}
+                className="rounded-full px-5 py-2 text-[13px] font-medium text-white"
+                style={{ background: 'var(--kf-accent-blue)' }}
+              >
+                提前到今天恢复并重排
+              </motion.button>
+              <motion.button
+                type="button"
+                whileTap={TAP_FEEDBACK}
+                transition={IOS_SPRING}
+                onClick={() => openSheet('shelve')}
+                className="rounded-full px-4 py-2 text-[13px]"
+                style={{
+                  background: 'var(--kf-fill-control)',
+                  color: 'var(--kf-text-secondary)'
+                }}
+              >
+                调整搁置 / 重启日期
+              </motion.button>
+            </div>
+          </section>
+        </div>
       ) : (
         <div className="flex flex-col gap-6">
           {/* Hero Card: Unified Tonal Cool-Blue Three-Ring Dial + Editorial Metrics */}

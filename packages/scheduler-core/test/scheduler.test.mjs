@@ -9,6 +9,8 @@ import {
   buildPreStartWarmupDay,
   evaluateDayStatus,
   rolloverUnfinishedTasks,
+  detectShelvedGap,
+  previewShelveReflow,
   autoHealScheduleForToday,
   detectSubjectLag,
   checkMathRatioGuardrail,
@@ -201,4 +203,56 @@ test('Auto-calendar adapts weekday/weekend, auto-deloads undergrad finals, and a
   const warmup = buildPreStartWarmupDay('2026-10-01', '2027-12-20', syllabus.milestones);
   assert.equal(warmup.tasks.length, 3);
   assert.ok(warmup.daysUntilExam > 361);
+});
+
+test('Shelving for several days clears guilt/lag and reflows full syllabus cleanly from resume date', () => {
+  const preview = previewShelveReflow(syllabus, {
+    shelveStartDate: '2026-12-24',
+    resumeDate: '2026-12-31',
+    autoCalendar: true,
+    reason: '暂时没空先搁置'
+  });
+
+  assert.equal(preview.addedShelvedDays, 7);
+  assert.equal(preview.shelveEndDate, '2026-12-30');
+  assert.equal(preview.reflowedSchedule.shelvedDays, 7);
+  assert.equal(preview.reflowedSchedule.activeStudyDays, 354);
+
+  const day1 = preview.reflowedSchedule.days.find((d) => d.date === '2026-12-24');
+  assert.equal(day1.overloadMode, 'shelved');
+  assert.equal(day1.tasks.length, 0);
+  assert.equal(day1.targetMinutes.math1, 0);
+  assert.equal(day1.shelvedResumeDate, '2026-12-31');
+  assert.equal(evaluateDayStatus(day1).isShelved, true);
+
+  // Zero red lag alerts on resume day because shelved days are intentional rest
+  const lag = detectSubjectLag(preview.reflowedSchedule, '2026-12-31');
+  assert.equal(lag.alerts.length, 0);
+
+  // Resume day picks up right from Chapter 1 without dropping any chapter
+  const resumeMath = preview.resumeDayPreview.tasks.find((t) => t.subject === 'math1' && t.tier === 'core');
+  assert.ok(resumeMath.title.includes('第1讲 函数极限与连续'));
+});
+
+test('Returning after multi-day untouched gap triggers shelve-reflow instead of overdue pileup', () => {
+  const schedule = generateFullSchedule(syllabus, { autoCalendar: true });
+  const gap = detectShelvedGap(schedule, '2026-12-29'); // 5 untouched days (24..28)
+  assert.equal(gap.hasGap, true);
+  assert.equal(gap.idleDays, 5);
+  assert.equal(gap.gapStartDate, '2026-12-24');
+  assert.equal(gap.gapEndDate, '2026-12-28');
+
+  // Auto-heal should NOT dump overdue [顺延] clutter onto today when gap >= 2 days
+  const heal = autoHealScheduleForToday(schedule, '2026-12-29');
+  assert.equal(heal.healed, false);
+  assert.equal(heal.needsShelveReflow, true);
+  assert.equal(heal.movedTasks.length, 0);
+
+  // Spotlight shelve & reflow commands parse locally
+  const s1 = parseSpotlightCommand('搁置 7 天');
+  assert.equal(s1.type, 'shelve_days');
+  assert.equal(s1.days, 7);
+
+  const s2 = parseSpotlightCommand('从今天重排');
+  assert.equal(s2.type, 'reflow_from_today');
 });

@@ -23,6 +23,7 @@ export function HeatmapView() {
       day.actualMinutes.politics;
     const status = evaluateDayStatus(day);
     const hasRed = redMarkDates.has(day.date);
+    const isShelved = Boolean(day.isShelved || status.isShelved);
 
     let level = 0;
     if (totalActual > 0) level = 1;
@@ -30,11 +31,12 @@ export function HeatmapView() {
     if (totalActual >= 240) level = 3;
     if (status.passingLineMet || totalActual >= 300) level = 4;
 
-    return { date: day.date, phaseName: day.phaseName, totalActual, level, hasRed, passing: status.passingLineMet };
+    return { date: day.date, phaseName: day.phaseName, totalActual, level, hasRed, isShelved, passing: status.passingLineMet };
   });
 
-  const levelBg = (lvl: number, hasRed: boolean) => {
+  const levelBg = (lvl: number, hasRed: boolean, isShelved = false) => {
     if (hasRed) return 'var(--kf-accent-red)';
+    if (isShelved) return 'transparent';
     if (lvl === 0) return 'var(--kf-fill-control)';
     if (lvl === 1) return 'rgba(0, 122, 255, 0.22)';
     if (lvl === 2) return 'rgba(0, 122, 255, 0.45)';
@@ -77,9 +79,12 @@ export function HeatmapView() {
                 setSelectedDate(c.date);
                 setTodaySubTab('tasks');
               }}
-              title={`${c.date}（${c.phaseName}）· 有效学习 ${c.totalActual}m${c.hasRed ? ' · 含中断红标' : c.passing ? ' · 及格线已点亮' : ''}`}
+              title={`${c.date}（${c.phaseName}）· ${c.isShelved ? '已搁置休战（非断签）' : `有效学习 ${c.totalActual}m`}${c.hasRed ? ' · 含中断红标' : c.passing ? ' · 及格线已点亮' : ''}`}
               className="h-3 w-3 rounded-[3px] transition-transform hover:scale-125"
-              style={{ background: levelBg(c.level, c.hasRed) }}
+              style={{
+                background: levelBg(c.level, c.hasRed, c.isShelved),
+                border: c.isShelved ? '1px dashed var(--kf-separator)' : undefined
+              }}
             />
           ))}
         </div>

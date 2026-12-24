@@ -1,6 +1,12 @@
 export type SubjectCode = 'math1' | 'mech841' | 'english1' | 'politics';
 export type PhaseCode = 'foundation' | 'intensive' | 'past_papers' | 'sprint';
-export type OverloadMode = 'normal' | 'exam_week' | 'full_lab';
+export type OverloadMode = 'normal' | 'exam_week' | 'full_lab' | 'shelved';
+
+export interface ShelvedRange {
+  start: string;
+  end: string;
+  reason?: string;
+}
 export type TaskTier = 'core' | 'ebbinghaus' | 'flexible';
 export type TaskStatus = 'pending' | 'in_progress' | 'completed' | 'deferred' | 'skipped';
 export type MasteryLevel = 'forgot' | 'fuzzy' | 'mastered';
@@ -29,6 +35,9 @@ export interface DailyPlan {
   phaseCode: PhaseCode;
   phaseName: string;
   overloadMode: OverloadMode;
+  isShelved?: boolean;
+  shelvedResumeDate?: string | null;
+  shelvedReason?: string | null;
   calendarTag?: string;
   isAutoDeLoaded?: boolean;
   todayMilestone?: { id: string; date: string; title: string; category: string } | null;
@@ -43,6 +52,9 @@ export interface FullSchedule {
   profile: Record<string, unknown>;
   examDate: string;
   totalStudyDays: number;
+  activeStudyDays?: number;
+  shelvedDays?: number;
+  shelvedRanges?: ShelvedRange[];
   milestones: Array<{ id: string; date: string; title: string; category: string }>;
   days: DailyPlan[];
 }
@@ -85,15 +97,57 @@ export function resolveAutoCalendarContext(iso: string): {
   capacityMultiplier: number;
 };
 
+export function findShelvedRange(
+  date: string,
+  shelvedRanges?: ShelvedRange[],
+  overloadDates?: Record<string, OverloadMode>
+): ShelvedRange | null;
+
+export function mergeShelvedRanges(ranges?: ShelvedRange[]): ShelvedRange[];
+
 export function generateFullSchedule(
   syllabus: Record<string, unknown>,
   options?: {
     overloadDates?: Record<string, OverloadMode>;
+    shelvedRanges?: ShelvedRange[];
     mistakeCards?: MistakeCardInput[];
     asOfDate?: string;
     autoCalendar?: boolean;
   }
 ): FullSchedule;
+
+export interface ShelvedGapInfo {
+  hasGap: boolean;
+  idleDays: number;
+  gapStartDate: string | null;
+  gapEndDate: string | null;
+  unfinishedCoreCount: number;
+}
+
+export function detectShelvedGap(schedule: FullSchedule, todayIso: string): ShelvedGapInfo;
+
+export function previewShelveReflow(
+  syllabus: Record<string, unknown>,
+  options: {
+    shelveStartDate: string;
+    resumeDate: string;
+    existingShelvedRanges?: ShelvedRange[];
+    overloadDates?: Record<string, OverloadMode>;
+    mistakeCards?: MistakeCardInput[];
+    autoCalendar?: boolean;
+    reason?: string;
+  }
+): {
+  shelveStartDate: string;
+  shelveEndDate: string;
+  resumeDate: string;
+  addedShelvedDays: number;
+  nextShelvedRanges: ShelvedRange[];
+  remainingActiveStudyDays: number;
+  dailyDeltaMinutes: number;
+  resumeDayPreview: DailyPlan;
+  reflowedSchedule: FullSchedule;
+};
 
 export function buildPreStartWarmupDay(
   date: string,
@@ -106,6 +160,8 @@ export function autoHealScheduleForToday(
   todayIso: string
 ): {
   healed: boolean;
+  needsShelveReflow: boolean;
+  gap: ShelvedGapInfo;
   strategy: RolloverStrategy | null;
   summary: string | null;
   schedule: FullSchedule;
@@ -114,6 +170,7 @@ export function autoHealScheduleForToday(
 };
 
 export function evaluateDayStatus(dayPlan: DailyPlan): {
+  isShelved: boolean;
   rings: { outerMath1: number; middleMech841: number; innerEnglish1: number };
   mathMet: boolean;
   englishVocabMet: boolean;

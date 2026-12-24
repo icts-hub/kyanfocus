@@ -13,6 +13,7 @@ import { MistakeSheet } from './components/sheets/MistakeSheet';
 import { ThoughtDumpSheet } from './components/sheets/ThoughtDumpSheet';
 import { MicroStartSheet } from './components/sheets/MicroStartSheet';
 import { RolloverSheet } from './components/sheets/RolloverSheet';
+import { ShelveReflowSheet } from './components/sheets/ShelveReflowSheet';
 import { SettingsSheet } from './components/sheets/SettingsSheet';
 import { IOS_SPRING } from './lib/motion';
 
@@ -38,7 +39,7 @@ export function App() {
   } = store;
 
   const diurnal = useMemo(() => getDiurnalBucket(), []);
-  const { dayPlan, dayStatus, lag, mathGuard } = computeDashboardMetrics(store);
+  const { dayPlan, dayStatus, lag, shelvedGap, mathGuard } = computeDashboardMetrics(store);
 
   // Automatic real-date anchoring on startup + silent midnight rollover check (every 60s)
   useEffect(() => {
@@ -113,6 +114,7 @@ export function App() {
             dayPlan={dayPlan}
             dayStatus={dayStatus}
             lagAlerts={lag.alerts}
+            shelvedGap={shelvedGap}
             mathGuard={mathGuard}
             diurnalLabel={diurnal.label}
           />
@@ -130,6 +132,7 @@ export function App() {
       <ThoughtDumpSheet />
       <MicroStartSheet />
       <RolloverSheet />
+      <ShelveReflowSheet />
       <SettingsSheet />
 
       {/* Whisper-quiet Floating Toast */}

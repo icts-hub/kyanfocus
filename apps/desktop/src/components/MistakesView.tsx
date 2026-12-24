@@ -23,7 +23,7 @@ export function MistakesView() {
       : activeCards;
 
   return (
-    <div className="kf-scroll flex h-full flex-1 flex-col gap-6 px-11 pb-10 pt-8">
+    <div className="kf-scroll flex h-full flex-1 flex-col gap-6 px-11 pb-10 pt-14">
       <header className="flex items-center justify-between">
         <div>
           <h1

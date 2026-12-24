@@ -138,12 +138,53 @@ function buildSubjectSessionQueue(units, phaseCode, subject, tier) {
 }
 
 /**
+ * Check if a given ISO date falls inside any shelved (paused/rest) window.
+ */
+export function findShelvedRange(date, shelvedRanges = [], overloadDates = {}) {
+  for (const r of shelvedRanges) {
+    if (r && r.start && r.end && diffDays(r.start, date) >= 0 && diffDays(date, r.end) >= 0) {
+      return r;
+    }
+  }
+  if (overloadDates[date] === 'shelved') {
+    return { start: date, end: date, reason: '暂休搁置' };
+  }
+  return null;
+}
+
+/**
+ * Normalize and merge overlapping or adjacent shelved date ranges.
+ */
+export function mergeShelvedRanges(ranges = []) {
+  const valid = ranges
+    .filter((r) => r && r.start && r.end && diffDays(r.start, r.end) >= 0)
+    .map((r) => ({ start: r.start, end: r.end, reason: r.reason || '' }))
+    .sort((a, b) => diffDays(b.start, a.start)); // ascending start
+
+  const merged = [];
+  for (const cur of valid) {
+    const prev = merged[merged.length - 1];
+    if (prev && diffDays(prev.end, cur.start) <= 1) {
+      if (diffDays(prev.end, cur.end) > 0) {
+        prev.end = cur.end;
+      }
+      if (!prev.reason && cur.reason) prev.reason = cur.reason;
+    } else {
+      merged.push({ ...cur });
+    }
+  }
+  return merged;
+}
+
+/**
  * Generates exact day-by-day plans for the entire 361-day 2028 Kaoyan timeline (2026-12-24 -> 2027-12-19)
- * plus optional pre-start warmup days if `asOfDate < startDate`, and optional automatic university calendar
- * weekday/weekend/exam-week adaptation (`autoCalendar`). Pure & deterministic.
+ * plus optional pre-start warmup days if `asOfDate < startDate`, automatic university calendar
+ * weekday/weekend/exam-week adaptation (`autoCalendar`), and zero-guilt shelve-and-reflow (`shelvedRanges`).
+ * Pure & deterministic.
  */
 export function generateFullSchedule(syllabus, options = {}) {
   const overloadDates = options.overloadDates ?? {};
+  const shelvedRanges = mergeShelvedRanges(options.shelvedRanges ?? []);
   const mistakeCards = options.mistakeCards ?? [];
   const autoCalendar = options.autoCalendar ?? false;
   const startDate = syllabus.profile.startDate;
@@ -157,6 +198,49 @@ export function generateFullSchedule(syllabus, options = {}) {
     for (const d of listDatesInclusive(phase.startDate, phase.endDate)) {
       phaseByDate.set(d, phase);
     }
+  }
+
+  // Pre-compute phase capacity stats so shelving days gently reflows remaining sessions
+  // without dropping chapters or piling up overdue [顺延] clutter.
+  const phaseStats = {};
+  for (const phase of syllabus.phases) {
+    const pDates = listDatesInclusive(phase.startDate, phase.endDate);
+    let baselineNormalDays = 0;
+    let remainingNormalDates = [];
+    let shelvedDaysInPhase = 0;
+
+    for (const d of pDates) {
+      const calCtx = autoCalendar
+        ? resolveAutoCalendarContext(d)
+        : { autoOverloadMode: 'normal', calendarTag: '标准节奏', capacityMultiplier: 1 };
+      const baseMode =
+        overloadDates[d] && overloadDates[d] !== 'shelved'
+          ? overloadDates[d]
+          : calCtx.autoOverloadMode;
+      if (baseMode === 'normal') baselineNormalDays++;
+
+      const shelved = findShelvedRange(d, shelvedRanges, overloadDates);
+      if (shelved) {
+        shelvedDaysInPhase++;
+      } else if (baseMode === 'normal') {
+        remainingNormalDates.push(d);
+      }
+    }
+
+    const paceMultiplier =
+      shelvedDaysInPhase > 0 && remainingNormalDates.length > 0
+        ? Math.min(1.3, Math.max(1, baselineNormalDays / remainingNormalDates.length))
+        : 1;
+
+    phaseStats[phase.code] = {
+      baselineNormalDays,
+      actualNormalDays: remainingNormalDates.length,
+      shelvedDaysInPhase,
+      paceMultiplier,
+      remainingNormalLeftByDate: new Map(
+        remainingNormalDates.map((d, i) => [d, remainingNormalDates.length - i])
+      )
+    };
   }
 
   // Pre-build session queues per phase/subject/tier
@@ -187,137 +271,183 @@ export function generateFullSchedule(syllabus, options = {}) {
       ? resolveAutoCalendarContext(date)
       : { autoOverloadMode: 'normal', calendarTag: '标准节奏', capacityMultiplier: 1 };
 
-    // Explicit user override takes precedence; otherwise auto-calendar decides seamlessly
-    const overloadMode = overloadDates[date] ?? calCtx.autoOverloadMode;
-    const isDeLoaded = overloadMode !== 'normal';
+    const shelvedMatch = findShelvedRange(date, shelvedRanges, overloadDates);
+    const isShelved = Boolean(shelvedMatch);
+
+    // Explicit shelved or user override takes precedence; otherwise auto-calendar decides seamlessly
+    const overloadMode = isShelved
+      ? 'shelved'
+      : overloadDates[date] ?? calCtx.autoOverloadMode;
+    const isDeLoaded = !isShelved && overloadMode !== 'normal';
     const politicsActive =
       !phase.politicsStartDate || diffDays(phase.politicsStartDate, date) >= 0;
 
+    const pStat = phaseStats[phase.code];
     const round5 = (n) => Math.max(15, Math.round(n / 5) * 5);
-    const mult = isDeLoaded ? 1 : calCtx.capacityMultiplier;
+    const mult = isDeLoaded ? 1 : calCtx.capacityMultiplier * pStat.paceMultiplier;
 
-    const targetMinutes = {
-      math1: isDeLoaded
-        ? phase.deLoadBaseline.math1
-        : round5(phase.dailyTargetMinutes.math1 * mult),
-      mech841: isDeLoaded
-        ? phase.deLoadBaseline.mech841
-        : round5(phase.dailyTargetMinutes.mech841 * mult),
-      english1: isDeLoaded
-        ? phase.deLoadBaseline.english1
-        : round5(phase.dailyTargetMinutes.english1 * (mult > 1 ? 1.1 : 1)),
-      politics: politicsActive
-        ? isDeLoaded
-          ? phase.deLoadBaseline.politics
-          : phase.dailyTargetMinutes.politics
-        : 0
-    };
+    const targetMinutes = isShelved
+      ? { math1: 0, mech841: 0, english1: 0, politics: 0 }
+      : {
+          math1: isDeLoaded
+            ? phase.deLoadBaseline.math1
+            : round5(phase.dailyTargetMinutes.math1 * mult),
+          mech841: isDeLoaded
+            ? phase.deLoadBaseline.mech841
+            : round5(phase.dailyTargetMinutes.mech841 * mult),
+          english1: isDeLoaded
+            ? phase.deLoadBaseline.english1
+            : round5(phase.dailyTargetMinutes.english1 * (mult > 1 ? Math.min(1.2, mult) : 1)),
+          politics: politicsActive
+            ? isDeLoaded
+              ? phase.deLoadBaseline.politics
+              : round5(phase.dailyTargetMinutes.politics * pStat.paceMultiplier)
+            : 0
+        };
 
     const tasks = [];
     let taskSeq = 1;
 
-    // 1. Core must-do tasks (decide 3-ring closure)
-    for (const subj of subjects) {
-      const budget = targetMinutes[subj];
-      if (budget <= 0) continue;
+    if (!isShelved) {
+      // 1. Core must-do tasks (decide 3-ring closure)
+      const normalDaysLeft = pStat.remainingNormalLeftByDate.get(date) ?? 1;
 
-      if (isDeLoaded) {
-        const label =
-          subj === 'english1'
-            ? '保底维护：红宝书/墨墨核心词打卡 40 词'
-            : subj === 'math1'
-            ? '保底维护：数学一保持手感 2 道计算题（防断手感）'
-            : subj === 'mech841'
-            ? '保底维护：841 机械原理核心概念/公式速记 1 节'
-            : '保底维护：政治选择题 15 题速刷';
+      for (const subj of subjects) {
+        const budget = targetMinutes[subj];
+        if (budget <= 0) continue;
 
-        tasks.push({
-          id: `t-${date}-${taskSeq++}`,
-          planDate: date,
-          subject: subj,
-          tier: 'core',
-          unitKey: `deload-${phase.code}-${subj}`,
-          title: label,
-          sourceRef:
-            overloadMode === 'exam_week'
-              ? calCtx.autoOverloadMode === 'exam_week'
-                ? '校历自动识别期末周 · 保底防雪崩'
-                : '本科期末周降载保底模式'
-              : '实验满课日降载保底模式',
-          recommendedSlot: subj === 'math1' ? '08:30-09:10' : '21:00-21:30',
-          estimatedMinutes: budget,
-          actualMinutes: 0,
-          status: 'pending',
-          rolloverCount: 0
-        });
-      } else {
-        const q = queues[phase.code].core[subj];
-        const curIdx = cursors[phase.code].core[subj];
-        if (q.length > 0) {
-          const item = q[Math.min(curIdx, q.length - 1)];
-          cursors[phase.code].core[subj] = curIdx + 1;
+        if (isDeLoaded) {
+          const label =
+            subj === 'english1'
+              ? '保底维护：红宝书/墨墨核心词打卡 40 词'
+              : subj === 'math1'
+              ? '保底维护：数学一保持手感 2 道计算题（防断手感）'
+              : subj === 'mech841'
+              ? '保底维护：841 机械原理核心概念/公式速记 1 节'
+              : '保底维护：政治选择题 15 题速刷';
+
           tasks.push({
             id: `t-${date}-${taskSeq++}`,
             planDate: date,
             subject: subj,
             tier: 'core',
-            unitKey: item.unitKey,
-            title: item.title,
-            sourceRef: item.sourceRef,
-            recommendedSlot: item.recommendedSlot,
+            unitKey: `deload-${phase.code}-${subj}`,
+            title: label,
+            sourceRef:
+              overloadMode === 'exam_week'
+                ? calCtx.autoOverloadMode === 'exam_week'
+                  ? '校历自动识别期末周 · 保底防雪崩'
+                  : '本科期末周降载保底模式'
+                : '实验满课日降载保底模式',
+            recommendedSlot: subj === 'math1' ? '08:30-09:10' : '21:00-21:30',
             estimatedMinutes: budget,
             actualMinutes: 0,
             status: 'pending',
             rolloverCount: 0
           });
+        } else {
+          const q = queues[phase.code].core[subj];
+          const curIdx = cursors[phase.code].core[subj];
+          if (q.length > 0) {
+            const sessionsLeft = Math.max(0, q.length - curIdx);
+            // If shelving compressed the phase, gently merge up to 2 micro-steps on days that need catch-up
+            const shouldPackTwo =
+              pStat.shelvedDaysInPhase > 0 &&
+              sessionsLeft > normalDaysLeft &&
+              curIdx + 1 < q.length;
+
+            if (shouldPackTwo) {
+              const first = q[curIdx];
+              const second = q[curIdx + 1];
+              cursors[phase.code].core[subj] = curIdx + 2;
+              const mergedTitle =
+                first.unitKey === second.unitKey
+                  ? `${first.chapter} · 重排加速推进（第 ${first.sessionIndex}–${second.sessionIndex}/${first.totalSessions} 步）`
+                  : `${first.chapter} + ${second.chapter}（重排合并推进）`;
+              tasks.push({
+                id: `t-${date}-${taskSeq++}`,
+                planDate: date,
+                subject: subj,
+                tier: 'core',
+                unitKey: first.unitKey,
+                title: mergedTitle,
+                sourceRef: `${first.sourceRef} · 搁置后自动重排`,
+                recommendedSlot: first.recommendedSlot,
+                estimatedMinutes: budget,
+                actualMinutes: 0,
+                status: 'pending',
+                rolloverCount: 0
+              });
+            } else {
+              const item = q[Math.min(curIdx, q.length - 1)];
+              cursors[phase.code].core[subj] = curIdx + 1;
+              tasks.push({
+                id: `t-${date}-${taskSeq++}`,
+                planDate: date,
+                subject: subj,
+                tier: 'core',
+                unitKey: item.unitKey,
+                title: item.title,
+                sourceRef:
+                  pStat.shelvedDaysInPhase > 0
+                    ? `${item.sourceRef} · 已按新周期重排`
+                    : item.sourceRef,
+                recommendedSlot: item.recommendedSlot,
+                estimatedMinutes: budget,
+                actualMinutes: 0,
+                status: 'pending',
+                rolloverCount: 0
+              });
+            }
+          }
         }
       }
-    }
 
-    // 2. Ebbinghaus due mistakes auto-injected
-    const dueMistakeTasks = buildDueMistakeTasks(date, mistakeCards, asOfDate);
-    for (const mt of dueMistakeTasks) {
-      tasks.push(mt);
-    }
+      // 2. Ebbinghaus due mistakes auto-injected
+      const dueMistakeTasks = buildDueMistakeTasks(date, mistakeCards, asOfDate);
+      for (const mt of dueMistakeTasks) {
+        tasks.push(mt);
+      }
 
-    // 3. Flexible tasks (skipped on de-loaded days; Sunday auto-adds Weekly Review & Error Sweep)
-    if (!isDeLoaded) {
-      if (autoCalendar && getIsoWeekday(date) === 0) {
-        tasks.push({
-          id: `t-${date}-sun-review`,
-          planDate: date,
-          subject: 'math1',
-          tier: 'flexible',
-          unitKey: 'auto-sunday-review',
-          title: '周日自动复盘：一键打包周数据 Prompt + 本周错题本速扫',
-          sourceRef: '系统自动编排 · 每周日晚复盘',
-          recommendedSlot: '21:00-21:30',
-          estimatedMinutes: 30,
-          actualMinutes: 0,
-          status: 'pending',
-          rolloverCount: 0
-        });
-      } else {
-        for (const subj of subjects) {
-          const fq = queues[phase.code].flexible[subj];
-          if (fq.length === 0) continue;
-          const curIdx = cursors[phase.code].flexible[subj];
-          const item = fq[Math.min(curIdx, fq.length - 1)];
-          cursors[phase.code].flexible[subj] = curIdx + 1;
+      // 3. Flexible tasks (skipped on de-loaded days; Sunday auto-adds Weekly Review & Error Sweep)
+      if (!isDeLoaded) {
+        if (autoCalendar && getIsoWeekday(date) === 0) {
           tasks.push({
-            id: `t-${date}-${taskSeq++}`,
+            id: `t-${date}-sun-review`,
             planDate: date,
-            subject: subj,
+            subject: 'math1',
             tier: 'flexible',
-            unitKey: item.unitKey,
-            title: item.title,
-            sourceRef: item.sourceRef,
-            recommendedSlot: item.recommendedSlot,
-            estimatedMinutes: item.estimatedMinutes,
+            unitKey: 'auto-sunday-review',
+            title: '周日自动复盘：一键打包周数据 Prompt + 本周错题本速扫',
+            sourceRef: '系统自动编排 · 每周日晚复盘',
+            recommendedSlot: '21:00-21:30',
+            estimatedMinutes: 30,
             actualMinutes: 0,
             status: 'pending',
             rolloverCount: 0
           });
+        } else {
+          for (const subj of subjects) {
+            const fq = queues[phase.code].flexible[subj];
+            if (fq.length === 0) continue;
+            const curIdx = cursors[phase.code].flexible[subj];
+            const item = fq[Math.min(curIdx, fq.length - 1)];
+            cursors[phase.code].flexible[subj] = curIdx + 1;
+            tasks.push({
+              id: `t-${date}-${taskSeq++}`,
+              planDate: date,
+              subject: subj,
+              tier: 'flexible',
+              unitKey: item.unitKey,
+              title: item.title,
+              sourceRef: item.sourceRef,
+              recommendedSlot: item.recommendedSlot,
+              estimatedMinutes: item.estimatedMinutes,
+              actualMinutes: 0,
+              status: 'pending',
+              rolloverCount: 0
+            });
+          }
         }
       }
     }
@@ -336,8 +466,17 @@ export function generateFullSchedule(syllabus, options = {}) {
       phaseCode: phase.code,
       phaseName: phase.name,
       overloadMode,
-      calendarTag: calCtx.calendarTag,
-      isAutoDeLoaded: autoCalendar && !overloadDates[date] && calCtx.autoOverloadMode !== 'normal',
+      isShelved,
+      shelvedResumeDate: isShelved ? addDays(shelvedMatch.end, 1) : null,
+      shelvedReason: isShelved ? shelvedMatch.reason || '暂休搁置' : null,
+      calendarTag: isShelved
+        ? shelvedMatch.reason
+          ? `已搁置休战 · ${shelvedMatch.reason}`
+          : '已搁置休战 · 回归后自动重排'
+        : pStat.shelvedDaysInPhase > 0 && !isDeLoaded
+        ? `${calCtx.calendarTag} · 已重排`
+        : calCtx.calendarTag,
+      isAutoDeLoaded: !isShelved && autoCalendar && !overloadDates[date] && calCtx.autoOverloadMode !== 'normal',
       todayMilestone,
       targetMinutes,
       actualMinutes: { math1: 0, mech841: 0, english1: 0, politics: 0 },
@@ -351,6 +490,9 @@ export function generateFullSchedule(syllabus, options = {}) {
     profile: syllabus.profile,
     examDate,
     totalStudyDays: days.length,
+    activeStudyDays: days.filter((d) => !d.isShelved).length,
+    shelvedDays: days.filter((d) => d.isShelved).length,
+    shelvedRanges,
     milestones: syllabus.milestones,
     days
   };
@@ -437,6 +579,22 @@ export function buildPreStartWarmupDay(date, examDate, milestones = []) {
  * Minimum passing line = Math target met + English vocab checked in + all due Ebbinghaus mistakes cleared.
  */
 export function evaluateDayStatus(dayPlan) {
+  if (dayPlan.overloadMode === 'shelved' || dayPlan.isShelved) {
+    return {
+      isShelved: true,
+      rings: {
+        outerMath1: 0,
+        middleMech841: 0,
+        innerEnglish1: 0
+      },
+      mathMet: false,
+      englishVocabMet: false,
+      dueMistakesCleared: true,
+      passingLineMet: false,
+      threeRingsClosed: false
+    };
+  }
+
   const mathPct =
     dayPlan.targetMinutes.math1 > 0
       ? Math.min(1, dayPlan.actualMinutes.math1 / dayPlan.targetMinutes.math1)
@@ -461,6 +619,7 @@ export function evaluateDayStatus(dayPlan) {
   const threeRingsClosed = mathPct >= 1 && mech841Pct >= 1 && englishPct >= 1;
 
   return {
+    isShelved: false,
     rings: {
       outerMath1: Number(mathPct.toFixed(3)),
       middleMech841: Number(mech841Pct.toFixed(3)),
@@ -622,21 +781,175 @@ export function rolloverUnfinishedTasks(schedule, fromDate, strategy = 'defer_ne
 }
 
 /**
+ * Detects if the user shelved / left tasks untouched for multiple consecutive days before `todayIso`.
+ * Prevents ugly overdue task pile-ups and enables 1-click zero-guilt full reflow from today.
+ */
+export function detectShelvedGap(schedule, todayIso) {
+  const pastDays = schedule.days
+    .filter((d) => diffDays(d.date, todayIso) > 0)
+    .sort((a, b) => diffDays(a.date, b.date)); // descending: yesterday first
+
+  let idleDays = 0;
+  let gapStartDate = null;
+  let gapEndDate = null;
+  let unfinishedCoreCount = 0;
+
+  for (const day of pastDays) {
+    if (day.overloadMode === 'shelved' || day.isShelved) {
+      // Already formally shelved; stop counting unarchived idle days if we already found a gap,
+      // or skip silently if no gap yet.
+      if (idleDays > 0) break;
+      continue;
+    }
+
+    const totalActual =
+      (day.actualMinutes?.math1 ?? 0) +
+      (day.actualMinutes?.mech841 ?? 0) +
+      (day.actualMinutes?.english1 ?? 0) +
+      (day.actualMinutes?.politics ?? 0);
+    const completedCore = day.tasks.filter((t) => t.tier === 'core' && t.status === 'completed').length;
+    const pendingCore = day.tasks.filter(
+      (t) => t.tier === 'core' && (t.status === 'pending' || t.status === 'deferred')
+    ).length;
+
+    if (totalActual === 0 && completedCore === 0 && pendingCore > 0) {
+      idleDays++;
+      if (!gapEndDate) gapEndDate = day.date;
+      gapStartDate = day.date;
+      unfinishedCoreCount += pendingCore;
+    } else {
+      break;
+    }
+  }
+
+  return {
+    hasGap: idleDays >= 2,
+    idleDays,
+    gapStartDate,
+    gapEndDate,
+    unfinishedCoreCount
+  };
+}
+
+/**
+ * Preview a Shelve & Reflow operation before applying it:
+ * shows exact shelved window, resume date, remaining active study days, daily intensity delta,
+ * and the exact tasks ready on the resume date.
+ */
+export function previewShelveReflow(syllabus, options) {
+  const {
+    shelveStartDate,
+    resumeDate,
+    existingShelvedRanges = [],
+    overloadDates = {},
+    mistakeCards = [],
+    autoCalendar = true,
+    reason = '暂休搁置'
+  } = options;
+
+  const shelveEndDate = addDays(resumeDate, -1);
+  const addedShelvedDays = Math.max(0, diffDays(shelveStartDate, resumeDate));
+  const nextShelvedRanges =
+    addedShelvedDays > 0
+      ? mergeShelvedRanges([
+          ...existingShelvedRanges,
+          { start: shelveStartDate, end: shelveEndDate, reason }
+        ])
+      : mergeShelvedRanges(existingShelvedRanges);
+
+  const baseline = generateFullSchedule(syllabus, {
+    overloadDates,
+    shelvedRanges: existingShelvedRanges,
+    mistakeCards,
+    asOfDate: resumeDate,
+    autoCalendar
+  });
+
+  const reflowed = generateFullSchedule(syllabus, {
+    overloadDates,
+    shelvedRanges: nextShelvedRanges,
+    mistakeCards,
+    asOfDate: resumeDate,
+    autoCalendar
+  });
+
+  const resumeDay =
+    reflowed.days.find((d) => d.date === resumeDate) ?? reflowed.days[reflowed.days.length - 1];
+  const baseResumeDay =
+    baseline.days.find((d) => d.date === resumeDate) ?? baseline.days[baseline.days.length - 1];
+
+  const sumMins = (d) =>
+    (d?.targetMinutes?.math1 ?? 0) +
+    (d?.targetMinutes?.mech841 ?? 0) +
+    (d?.targetMinutes?.english1 ?? 0) +
+    (d?.targetMinutes?.politics ?? 0);
+
+  const remainingActiveStudyDays = reflowed.days.filter(
+    (d) => !d.isShelved && diffDays(resumeDate, d.date) >= 0
+  ).length;
+
+  return {
+    shelveStartDate,
+    shelveEndDate,
+    resumeDate,
+    addedShelvedDays,
+    nextShelvedRanges,
+    remainingActiveStudyDays,
+    dailyDeltaMinutes: Math.max(0, sumMins(resumeDay) - sumMins(baseResumeDay)),
+    resumeDayPreview: resumeDay,
+    reflowedSchedule: reflowed
+  };
+}
+
+/**
  * Zero-effort automatic schedule healing as of `todayIso`:
- * Automatically detects yesterday's unfinished core items and chooses the safest strategy
- * (<=2 lag days -> defer_next_day compressing flexible; >=3 lag days -> spread_phase).
+ * - If untouched for >=2 consecutive days: DO NOT dump overdue clutter onto today;
+ *   surface `needsShelveReflow: true` so the user can archive the gap & reflow from today in 1 click.
+ * - If missed only yesterday (1 day): gentle `defer_next_day` compressing flexible task.
  */
 export function autoHealScheduleForToday(schedule, todayIso) {
+  const gap = detectShelvedGap(schedule, todayIso);
+  if (gap.hasGap) {
+    return {
+      healed: false,
+      needsShelveReflow: true,
+      gap,
+      strategy: null,
+      summary: null,
+      schedule,
+      movedTasks: [],
+      compressedFlexibleTasks: []
+    };
+  }
+
   const yesterday = addDays(todayIso, -1);
   const yDay = schedule.days.find((d) => d.date === yesterday);
-  if (!yDay) {
-    return { healed: false, strategy: null, summary: null, schedule, movedTasks: [], compressedFlexibleTasks: [] };
+  if (!yDay || yDay.isShelved) {
+    return {
+      healed: false,
+      needsShelveReflow: false,
+      gap,
+      strategy: null,
+      summary: null,
+      schedule,
+      movedTasks: [],
+      compressedFlexibleTasks: []
+    };
   }
   const hasUnfinishedYesterday = yDay.tasks.some(
     (t) => t.tier === 'core' && t.status === 'pending'
   );
   if (!hasUnfinishedYesterday) {
-    return { healed: false, strategy: null, summary: null, schedule, movedTasks: [], compressedFlexibleTasks: [] };
+    return {
+      healed: false,
+      needsShelveReflow: false,
+      gap,
+      strategy: null,
+      summary: null,
+      schedule,
+      movedTasks: [],
+      compressedFlexibleTasks: []
+    };
   }
 
   const lag = detectSubjectLag(schedule, todayIso);
@@ -646,6 +959,8 @@ export function autoHealScheduleForToday(schedule, todayIso) {
 
   return {
     healed: res.movedTasks.length > 0,
+    needsShelveReflow: false,
+    gap,
     strategy,
     summary:
       strategy === 'spread_phase'
