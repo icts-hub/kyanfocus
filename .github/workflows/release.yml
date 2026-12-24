@@ -8,9 +8,6 @@ on:
 permissions:
   contents: write
 
-env:
-  TARGET_RELEASE_REPO: ${{ vars.RELEASE_REPO || github.repository }}
-
 jobs:
   verify-core:
     name: Verify Design Tokens & Scheduler Core
@@ -38,62 +35,59 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Check desktop app readiness
-        id: check_desktop
+      - name: Resolve release target repository
+        id: target
         shell: pwsh
+        env:
+          CUSTOM_RELEASE_REPO: ${{ vars.RELEASE_REPO }}
         run: |
-          if (Test-Path "apps/desktop/src-tauri/tauri.conf.json") {
-            echo "ready=true" >> $env:GITHUB_OUTPUT
-          } else {
-            echo "ready=false" >> $env:GITHUB_OUTPUT
-          }
+          $full = if ($env:CUSTOM_RELEASE_REPO) { $env:CUSTOM_RELEASE_REPO.Trim() } else { "${{ github.repository }}" }
+          $parts = $full.Split('/')
+          echo "full=$full" >> $env:GITHUB_OUTPUT
+          echo "owner=$($parts[0])" >> $env:GITHUB_OUTPUT
+          echo "repo=$($parts[1])" >> $env:GITHUB_OUTPUT
 
       - name: Setup Node.js
-        if: steps.check_desktop.outputs.ready == 'true'
         uses: actions/setup-node@v4
         with:
           node-version: 22
 
       - name: Setup Rust stable
-        if: steps.check_desktop.outputs.ready == 'true'
         uses: dtolnay/rust-toolchain@stable
 
       - name: Cache Rust cargo artifacts
-        if: steps.check_desktop.outputs.ready == 'true'
         uses: swatinem/rust-cache@v2
         with:
           workspaces: apps/desktop/src-tauri -> target
 
-      - name: Install workspace dependencies & compile tokens
-        if: steps.check_desktop.outputs.ready == 'true'
+      - name: Install workspace dependencies & build frontend
         shell: pwsh
         run: |
           npm ci --workspaces --if-present
           npm run tokens:build
           npm --prefix apps/desktop run build
 
-      - name: Inject OTA Updater Pubkey & Release Endpoint (if configured in vars)
-        if: steps.check_desktop.outputs.ready == 'true'
+      - name: Inject OTA Updater Pubkey & Release Endpoint
         shell: pwsh
         env:
+          TARGET_RELEASE_REPO: ${{ steps.target.outputs.full }}
           TAURI_UPDATER_PUBKEY: ${{ vars.TAURI_UPDATER_PUBKEY }}
         run: |
-          node -e '
-            const fs = require("fs");
-            const p = "apps/desktop/src-tauri/tauri.conf.json";
-            const conf = JSON.parse(fs.readFileSync(p, "utf8"));
-            const repo = process.env.TARGET_RELEASE_REPO;
-            conf.plugins = conf.plugins || {};
-            conf.plugins.updater = conf.plugins.updater || {};
-            conf.plugins.updater.endpoints = [`https://github.com/${repo}/releases/latest/download/latest.json`];
-            if (process.env.TAURI_UPDATER_PUBKEY) {
-              conf.plugins.updater.pubkey = process.env.TAURI_UPDATER_PUBKEY.trim();
-            }
-            fs.writeFileSync(p, JSON.stringify(conf, null, 2) + "\n");
-          '
+          @'
+          const fs = require("fs");
+          const p = "apps/desktop/src-tauri/tauri.conf.json";
+          const conf = JSON.parse(fs.readFileSync(p, "utf8"));
+          const repo = process.env.TARGET_RELEASE_REPO;
+          conf.plugins = conf.plugins || {};
+          conf.plugins.updater = conf.plugins.updater || {};
+          conf.plugins.updater.endpoints = [`https://github.com/${repo}/releases/latest/download/latest.json`];
+          if (process.env.TAURI_UPDATER_PUBKEY) {
+            conf.plugins.updater.pubkey = process.env.TAURI_UPDATER_PUBKEY.trim();
+          }
+          fs.writeFileSync(p, JSON.stringify(conf, null, 2) + "\n");
+          '@ | node
 
       - name: Build & Publish Tauri v2 Installer + latest.json
-        if: steps.check_desktop.outputs.ready == 'true'
         uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.RELEASE_REPO_TOKEN || secrets.GITHUB_TOKEN }}
@@ -104,11 +98,11 @@ jobs:
           includeUpdaterJson: true
           tagName: ${{ github.ref_name }}
           releaseName: "KyanFocus ${{ github.ref_name }}"
-          releaseBody: "KyanFocus ${{ github.ref_name }} — Windows 11 & Android OTA Release."
+          releaseBody: "KyanFocus ${{ github.ref_name }} — Windows 11 (Tauri v2) & Android (APK) Dual-Platform OTA Release."
           releaseDraft: false
           prerelease: false
-          owner: ${{ env.TARGET_RELEASE_REPO != github.repository && split(env.TARGET_RELEASE_REPO, '/')[0] || github.repository_owner }}
-          repo: ${{ env.TARGET_RELEASE_REPO != github.repository && split(env.TARGET_RELEASE_REPO, '/')[1] || github.event.repository.name }}
+          owner: ${{ steps.target.outputs.owner }}
+          repo: ${{ steps.target.outputs.repo }}
 
   release-android:
     name: Build & Sign Android APK + android-latest.json
@@ -118,54 +112,50 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Check Android app readiness
-        id: check_android
+      - name: Resolve release target repository
+        id: target
+        shell: bash
+        env:
+          CUSTOM_RELEASE_REPO: ${{ vars.RELEASE_REPO }}
         run: |
-          if [ -f "apps/android/app/build.gradle.kts" ]; then
-            echo "ready=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "ready=false" >> "$GITHUB_OUTPUT"
-          fi
+          FULL="${CUSTOM_RELEASE_REPO:-${{ github.repository }}}"
+          echo "full=${FULL}" >> "$GITHUB_OUTPUT"
 
-      - name: Setup Node.js & sync Android Theme.kt tokens
-        if: steps.check_android.outputs.ready == 'true'
+      - name: Setup Node.js & verify shared design tokens
         uses: actions/setup-node@v4
         with:
           node-version: 22
 
-      - name: Verify & build shared design tokens
-        if: steps.check_android.outputs.ready == 'true'
+      - name: Verify shared design tokens parity
         run: npm run tokens:verify
 
       - name: Setup JDK 17
-        if: steps.check_android.outputs.ready == 'true'
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: 17
 
       - name: Setup Gradle 8.11.1
-        if: steps.check_android.outputs.ready == 'true'
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: 8.11.1
 
       - name: Setup Android SDK
-        if: steps.check_android.outputs.ready == 'true'
         uses: android-actions/setup-android@v3
 
       - name: Decode Android Keystore from Secret
-        if: steps.check_android.outputs.ready == 'true'
+        shell: bash
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
         run: |
-          if [ -n "${{ secrets.ANDROID_KEYSTORE_BASE64 }}" ]; then
-            echo "${{ secrets.ANDROID_KEYSTORE_BASE64 }}" | base64 -d > apps/android/app/kyanfocus-release.jks
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
+            printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 -d > apps/android/app/kyanfocus-release.jks
           fi
 
       - name: Run Unit Tests & Build Signed Release APK
-        if: steps.check_android.outputs.ready == 'true'
         working-directory: apps/android
         env:
-          TARGET_RELEASE_REPO: ${{ env.TARGET_RELEASE_REPO }}
+          TARGET_RELEASE_REPO: ${{ steps.target.outputs.full }}
           ANDROID_KEYSTORE_PATH: kyanfocus-release.jks
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
@@ -174,19 +164,20 @@ jobs:
           gradle testDebugUnitTest assembleRelease --no-daemon
 
       - name: Compute SHA-256 & Generate android-latest.json
-        if: steps.check_android.outputs.ready == 'true'
         shell: bash
+        env:
+          TAG: ${{ github.ref_name }}
+          TARGET_RELEASE_REPO: ${{ steps.target.outputs.full }}
         run: |
-          TAG="${GITHUB_REF_NAME}"
-          VERSION_NAME="${TAG#v}"
+          export VERSION_NAME="${TAG#v}"
           APK_SRC=$(find apps/android/app/build/outputs/apk/release -name "*.apk" | head -n 1)
           APK_NAME="KyanFocus-${TAG}-android.apk"
           mkdir -p release-assets
           cp "$APK_SRC" "release-assets/${APK_NAME}"
-          SHA256=$(sha256sum "release-assets/${APK_NAME}" | awk '{print $1}')
-          VERSION_CODE=$(grep -oP 'versionCode\s*=\s*\K\d+' apps/android/app/build.gradle.kts | head -n 1)
-          CHANGELOG=$(git log -n 5 --pretty=format:"- %s" || echo "- Release ${TAG}")
-          APK_URL="https://github.com/${TARGET_RELEASE_REPO}/releases/download/${TAG}/${APK_NAME}"
+          export SHA256=$(sha256sum "release-assets/${APK_NAME}" | awk '{print $1}')
+          export VERSION_CODE=$(grep -oP 'versionCode\s*=\s*\K\d+' apps/android/app/build.gradle.kts | head -n 1)
+          export CHANGELOG=$(git log -n 5 --pretty=format:"- %s" || echo "- Release ${TAG}")
+          export APK_URL="https://github.com/${TARGET_RELEASE_REPO}/releases/download/${TAG}/${APK_NAME}"
 
           node -e '
             const fs = require("fs");
@@ -201,21 +192,20 @@ jobs:
             };
             fs.writeFileSync("release-assets/android-latest.json", JSON.stringify(manifest, null, 2) + "\n");
           '
-        env:
-          TAG: ${{ github.ref_name }}
+          cat release-assets/android-latest.json
 
       - name: Cleanup decoded keystore
-        if: always() && steps.check_android.outputs.ready == 'true'
+        if: always()
         run: rm -f apps/android/app/kyanfocus-release.jks
 
       - name: Upload Android APK & android-latest.json to GitHub Release
-        if: steps.check_android.outputs.ready == 'true'
         uses: softprops/action-gh-release@v2
         env:
           GITHUB_TOKEN: ${{ secrets.RELEASE_REPO_TOKEN || secrets.GITHUB_TOKEN }}
         with:
-          repository: ${{ env.TARGET_RELEASE_REPO }}
+          repository: ${{ steps.target.outputs.full }}
           tag_name: ${{ github.ref_name }}
+          name: "KyanFocus ${{ github.ref_name }}"
           files: |
             release-assets/*.apk
             release-assets/android-latest.json
