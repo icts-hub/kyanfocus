@@ -12,14 +12,20 @@
       "screenTimeBlockerAndBottomSheets": "5:3"
     },
     "figmaCoreFrames": {
-      "todayDashboardLight": "8:8",
-      "todayDashboardDark": "8:152",
-      "todayDashboardMobileEmpty": "8:301",
-      "focusAndDynamicIsland": "8:313",
-      "screenTimeBlockerLight": "9:5",
-      "screenTimeBlockerDark": "9:31",
-      "bottomSheetDrawerSet": "9:57"
+      "appleOfficialKitShowcase": "13:2412",
+      "todayDashboardLight": "14:124",
+      "todayDashboardDark": "14:276",
+      "todayDashboardMobileEmpty": "14:433",
+      "focusAndDynamicIsland": "14:476",
+      "screenTimeBlockerLight": "15:121",
+      "screenTimeBlockerDark": "15:147",
+      "bottomSheetDrawerSet": "15:173"
     },
+    "appleOfficialLibrariesLinked": [
+      "iOS and iPadOS 26 (Segmented control, Toggle - Switch, Button - Content Area, Grabber, Status bar - iPhone, Tab Bar - iPhone, Home Indicator, Progress bar, Text Field)",
+      "macOS 26 (Window Controls/Standard, Search Field, Switch, Determinate Progress)",
+      "SF Pro (Regular, Medium, Semibold, Bold)"
+    ],
     "forbiddenPatterns": [
       "large-neon-glow-shadows",
       "cyber-gradient-cards",
