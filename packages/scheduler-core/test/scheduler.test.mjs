@@ -351,3 +351,42 @@ test('Universal multi-major templates and 3-format plan importer (JSON / Markdow
   assert.equal(decoded.config.supabaseUrl, 'https://demo.supabase.co');
   assert.equal(decoded.config.userId, 'user-uuid-456');
 });
+
+test('Partial mobile syllabus JSON (missing phases/milestones) auto-normalizes instead of crashing generateFullSchedule', () => {
+  const mobilePartial = {
+    schemaVersion: '1.1.0',
+    planId: 'xidian-841-2028',
+    planName: '西电机电 2028 · 841 机械原理',
+    profile: {
+      targetUniversity: '西安电子科技大学',
+      targetSchool: '机电工程学院',
+      startDate: '2026-12-24',
+      examDate: '2027-12-20',
+      subjects: {
+        math1: { name: '数学一', ringSlot: 'outer' },
+        mech841: { name: '841 机械原理', ringSlot: 'middle' },
+        english1: { name: '英语一', ringSlot: 'inner' },
+        politics: { name: '思想政治理论', ringSlot: 'auxiliary' }
+      }
+    },
+    units: [
+      {
+        key: 'mob-xd-1',
+        phase: 'foundation',
+        subject: 'math1',
+        tier: 'core',
+        book: '张宇基础30讲',
+        chapter: '第1讲',
+        title: '极限与连续',
+        sessions: 30,
+        estimatedMinutes: 150
+      }
+    ]
+  };
+
+  const sched = generateFullSchedule(mobilePartial, { asOfDate: '2027-01-01', autoCalendar: true });
+  assert.equal(sched.totalStudyDays, 361);
+  assert.equal(sched.days.length, 361);
+  assert.ok(sched.days.some((d) => d.date === '2027-01-01'));
+  assert.ok(Array.isArray(sched.milestones) && sched.milestones.length > 0);
+});

@@ -14,6 +14,7 @@ import {
   scheduleNextMistakeReview,
   evaluateLowFrictionTrigger,
   parseImportedSyllabus,
+  validateAndNormalizeSyllabus,
   addDays,
   diffDays,
   type DailyPlan,
@@ -318,6 +319,54 @@ function uid(prefix: string): string {
 
 let autoPushDebounceTimer: ReturnType<typeof setTimeout> | null = null;
 
+const DEFAULT_XIDIAN_SYLLABUS: SyllabusDocument = {
+  ...(syllabusData as unknown as SyllabusDocument),
+  planId: 'xidian-841-2028',
+  planName: '西电机电 2028 · 841 机械原理'
+};
+
+function sanitizeActiveSyllabus(
+  incoming: unknown,
+  fallback: SyllabusDocument = DEFAULT_XIDIAN_SYLLABUS
+): SyllabusDocument {
+  if (!incoming || typeof incoming !== 'object') return fallback;
+  const raw = incoming as Partial<SyllabusDocument>;
+  const hasPhases = Array.isArray(raw.phases) && raw.phases.length > 0;
+  const hasUnits = Array.isArray(raw.units) && raw.units.length > 0;
+  const hasMilestones = Array.isArray(raw.milestones) && raw.milestones.length > 0;
+
+  // Never let a stripped mobile starter stub overwrite the full 47-unit built-in or richer local syllabus
+  if (
+    raw.planId === DEFAULT_XIDIAN_SYLLABUS.planId &&
+    (!hasPhases || (raw.units?.length ?? 0) < DEFAULT_XIDIAN_SYLLABUS.units.length)
+  ) {
+    return DEFAULT_XIDIAN_SYLLABUS;
+  }
+  if (
+    raw.planId &&
+    raw.planId === fallback.planId &&
+    Array.isArray(fallback.phases) &&
+    fallback.phases.length > 0 &&
+    (!hasPhases || (raw.units?.length ?? 0) < (fallback.units?.length ?? 0))
+  ) {
+    return fallback;
+  }
+
+  if (
+    hasPhases &&
+    hasUnits &&
+    hasMilestones &&
+    raw.profile?.startDate &&
+    raw.profile?.examDate
+  ) {
+    return raw as SyllabusDocument;
+  }
+
+  const normalized = validateAndNormalizeSyllabus(raw as Record<string, unknown>);
+  if (normalized.ok) return normalized.syllabus;
+  return fallback;
+}
+
 const DEFAULT_STUDY_KEYWORDS = [
   '考研', '网课', '高数', '高等数学', '线代', '线性代数', '概率', '数一', '数二', '数三',
   '数学一', '数学二', '机械原理', '841', '408', '数据结构', '计组', '操作系统', '计算机网络',
@@ -549,11 +598,7 @@ export const useKyanStore = create<KyanStoreState>()(
       lastAutoHealedDate: null,
       autoPlanNotice: null,
 
-      activeSyllabus: {
-        ...(syllabusData as unknown as SyllabusDocument),
-        planId: 'xidian-841-2028',
-        planName: '西电机电 2028 · 841 机械原理'
-      },
+      activeSyllabus: DEFAULT_XIDIAN_SYLLABUS,
       planUpdatedAt: null,
       lastSyncedAt: null,
       overloadDates: {},
@@ -690,7 +735,7 @@ export const useKyanStore = create<KyanStoreState>()(
 
       getFullSchedule: () => {
         const s = get();
-        const activeSyl = s.activeSyllabus ?? (syllabusData as unknown as SyllabusDocument);
+        const activeSyl = sanitizeActiveSyllabus(s.activeSyllabus, DEFAULT_XIDIAN_SYLLABUS);
         const base = generateFullSchedule(activeSyl as unknown as Record<string, unknown>, {
           overloadDates: s.overloadDates,
           shelvedRanges: s.shelvedRanges,
@@ -1005,6 +1050,10 @@ export const useKyanStore = create<KyanStoreState>()(
       applyRemotePlanProfile: (row) => {
         const s = get();
         const incomingSyl = row.syllabus_json as unknown as SyllabusDocument | undefined;
+        const safeFallback = sanitizeActiveSyllabus(s.activeSyllabus, DEFAULT_XIDIAN_SYLLABUS);
+        const nextSyllabus = incomingSyl
+          ? sanitizeActiveSyllabus(incomingSyl, safeFallback)
+          : safeFallback;
         const nextMistakes = Array.isArray(row.mistakes_snapshot) && row.mistakes_snapshot.length > 0
           ? (row.mistakes_snapshot as unknown as MistakeItem[])
           : s.mistakes;
@@ -1018,7 +1067,7 @@ export const useKyanStore = create<KyanStoreState>()(
             : s.energyLogs;
 
         set({
-          activeSyllabus: incomingSyl?.profile ? incomingSyl : s.activeSyllabus,
+          activeSyllabus: nextSyllabus,
           shelvedRanges: Array.isArray(row.shelved_ranges) ? row.shelved_ranges : s.shelvedRanges,
           overloadDates: (row.overload_dates as Record<string, OverloadMode>) ?? s.overloadDates,
           completedTaskIds: row.completed_task_ids ?? s.completedTaskIds,
@@ -1810,7 +1859,7 @@ export const useKyanStore = create<KyanStoreState>()(
     }),
     {
       name: 'kyanfocus-desktop-v1',
-      version: 2,
+      version: 3,
       migrate: (persistedState: unknown, version: number) => {
         const state = (persistedState ?? {}) as Partial<KyanStoreState>;
         if (version < 2 && state.guardConfig) {
@@ -1835,7 +1884,22 @@ export const useKyanStore = create<KyanStoreState>()(
             studyKeywords: mergedStudy
           };
         }
+        state.activeSyllabus = sanitizeActiveSyllabus(
+          state.activeSyllabus,
+          DEFAULT_XIDIAN_SYLLABUS
+        );
         return state as KyanStoreState;
+      },
+      merge: (persistedState, currentState) => {
+        const persisted = (persistedState ?? {}) as Partial<KyanStoreState>;
+        return {
+          ...currentState,
+          ...persisted,
+          activeSyllabus: sanitizeActiveSyllabus(
+            persisted.activeSyllabus,
+            DEFAULT_XIDIAN_SYLLABUS
+          )
+        };
       },
       partialize: (state) => ({
         activeTab: state.activeTab,

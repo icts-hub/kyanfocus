@@ -4,6 +4,8 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.nio.charset.StandardCharsets
 import java.time.Instant
+import java.time.LocalDate
+import java.time.temporal.ChronoUnit
 import java.util.Base64
 
 data class BuiltinMobileTemplate(
@@ -163,10 +165,87 @@ object PlanImporter {
         )
     )
 
-    fun buildPortableSyllabusJson(profile: ActivePlanProfile, tasks: List<MobileTask>): String {
-        if (profile.syllabusJson.trim().startsWith("{")) {
-            return profile.syllabusJson
+    private fun buildDefaultPhasesJson(startDateStr: String, examDateStr: String): JSONArray {
+        val start = runCatching { LocalDate.parse(startDateStr) }.getOrElse { LocalDate.of(2026, 12, 24) }
+        val exam = runCatching { LocalDate.parse(examDateStr) }.getOrElse { LocalDate.of(2027, 12, 20) }
+        val totalDays = ChronoUnit.DAYS.between(start, exam).toInt().coerceAtLeast(14)
+        val lastStudy = exam.minusDays(1)
+
+        val dFound = (totalDays * 0.52).toInt().coerceAtLeast(4)
+        val dInt = (totalDays * 0.26).toInt().coerceAtLeast(4)
+        val dPast = (totalDays * 0.16).toInt().coerceAtLeast(3)
+
+        val fEnd = start.plusDays((dFound - 1).toLong())
+        val iStart = fEnd.plusDays(1)
+        val iEnd = iStart.plusDays((dInt - 1).toLong())
+        val pStart = iEnd.plusDays(1)
+        val pEnd = pStart.plusDays((dPast - 1).toLong())
+        val sStart = pEnd.plusDays(1)
+        val politicsStart = iStart.plusDays((dInt * 0.6).toLong())
+
+        fun phaseObj(
+            code: String,
+            name: String,
+            s: LocalDate,
+            e: LocalDate,
+            ratio: Double,
+            tM: Int, tP: Int, tE: Int, tPol: Int,
+            dM: Int, dP: Int, dE: Int, dPol: Int,
+            polStart: LocalDate? = null
+        ): JSONObject = JSONObject().apply {
+            put("code", code)
+            put("name", name)
+            put("startDate", s.toString())
+            put("endDate", e.toString())
+            put("mathRatioMin", ratio)
+            if (polStart != null) put("politicsStartDate", polStart.toString())
+            put("dailyTargetMinutes", JSONObject().apply {
+                put("math1", tM); put("mech841", tP); put("english1", tE); put("politics", tPol)
+            })
+            put("dailyFlexibleMinutes", 30)
+            put("deLoadBaseline", JSONObject().apply {
+                put("math1", dM); put("mech841", dP); put("english1", dE); put("politics", dPol)
+            })
         }
+
+        return JSONArray().apply {
+            put(phaseObj("foundation", "基础期", start, fEnd, 0.4, 150, 60, 60, 0, 40, 20, 30, 0))
+            put(phaseObj("intensive", "强化期", iStart, iEnd, 0.4, 240, 120, 75, 45, 80, 45, 35, 20, politicsStart))
+            put(phaseObj("past_papers", "真题期", pStart, pEnd, 0.35, 210, 150, 90, 90, 80, 60, 40, 30))
+            put(phaseObj("sprint", "冲刺期", sStart, lastStudy, 0.3, 180, 150, 90, 120, 90, 60, 45, 60))
+        }
+    }
+
+    private fun buildDefaultMilestonesJson(examDateStr: String, targetLabel: String): JSONArray {
+        val year = examDateStr.take(4).ifBlank { "2027" }
+        val examYear = (year.toIntOrNull() ?: 2027) + 1
+        fun ms(id: String, date: String, title: String, cat: String) = JSONObject().apply {
+            put("id", id); put("date", date); put("title", title); put("category", cat)
+        }
+        return JSONArray().apply {
+            put(ms("ms-syllabus", "$year-09-15", "$examYear 考试大纲发布核对", "exam_admin"))
+            put(ms("ms-pre-reg", "$year-09-24", "研招网预报名开启", "exam_admin"))
+            put(ms("ms-formal-reg", "$year-10-08", "研招网正式报名开启", "exam_admin"))
+            put(ms("ms-confirm", "$year-11-01", "报考点网上确认", "exam_admin"))
+            put(ms("ms-admit-card", "$year-12-10", "准考证下载打印", "exam_admin"))
+            put(ms("ms-exam-day", examDateStr, "$targetLabel 初试日", "exam_day"))
+        }
+    }
+
+    fun buildPortableSyllabusJson(profile: ActivePlanProfile, tasks: List<MobileTask>): String {
+        val trimmed = profile.syllabusJson.trim()
+        if (trimmed.startsWith("{")) {
+            val existingValid = runCatching {
+                val obj = JSONObject(trimmed)
+                val phases = obj.optJSONArray("phases")
+                val milestones = obj.optJSONArray("milestones")
+                phases != null && phases.length() > 0 && milestones != null && milestones.length() > 0
+            }.getOrDefault(false)
+            if (existingValid) return trimmed
+        }
+        val totalDays = runCatching {
+            ChronoUnit.DAYS.between(LocalDate.parse(profile.startDate), LocalDate.parse(profile.examDate)).toInt()
+        }.getOrDefault(361).coerceAtLeast(14)
         val subjects = JSONObject().apply {
             put("math1", JSONObject().put("name", profile.math1Name).put("ringSlot", "outer"))
             put("mech841", JSONObject().put("name", profile.mech841Name).put("ringSlot", "middle"))
@@ -199,8 +278,11 @@ object PlanImporter {
                 put("targetSchool", profile.targetSchool)
                 put("startDate", profile.startDate)
                 put("examDate", profile.examDate)
+                put("totalStudyDays", totalDays)
                 put("subjects", subjects)
             })
+            put("milestones", buildDefaultMilestonesJson(profile.examDate, "${profile.targetUniversity} ${profile.targetSchool}"))
+            put("phases", buildDefaultPhasesJson(profile.startDate, profile.examDate))
             put("units", units)
         }
         return root.toString(2)

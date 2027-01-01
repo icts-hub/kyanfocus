@@ -1,5 +1,6 @@
 import { addDays, diffDays, listDatesInclusive, parseIsoDate } from './dateUtils.mjs';
 import { buildDueMistakeTasks } from './ebbinghaus.mjs';
+import { validateAndNormalizeSyllabus } from './syllabusImporter.mjs';
 
 /**
  * Built-in Xidian University undergraduate academic calendar windows (auto-applied so the user never plans manually):
@@ -184,7 +185,38 @@ export function mergeShelvedRanges(ranges = []) {
  * weekday/weekend/exam-week adaptation (`autoCalendar`), and zero-guilt shelve-and-reflow (`shelvedRanges`).
  * Pure & deterministic.
  */
-export function generateFullSchedule(syllabus, options = {}) {
+function ensureRunnableSyllabus(rawSyllabus) {
+  const hasProfileDates = Boolean(
+    rawSyllabus?.profile?.startDate && rawSyllabus?.profile?.examDate
+  );
+  const hasPhases = Array.isArray(rawSyllabus?.phases) && rawSyllabus.phases.length > 0;
+  const hasUnits = Array.isArray(rawSyllabus?.units);
+  const hasMilestones = Array.isArray(rawSyllabus?.milestones);
+
+  if (hasProfileDates && hasPhases && hasUnits && hasMilestones) {
+    return rawSyllabus;
+  }
+
+  const normalized = validateAndNormalizeSyllabus(rawSyllabus);
+  if (normalized.ok && normalized.syllabus) {
+    return normalized.syllabus;
+  }
+
+  return validateAndNormalizeSyllabus({
+    planId: 'xidian-841-2028',
+    planName: '西电机电 2028 · 841 机械原理',
+    profile: {
+      targetUniversity: '西安电子科技大学',
+      targetSchool: '机电工程学院',
+      startDate: '2026-12-24',
+      examDate: '2027-12-20'
+    },
+    units: []
+  }).syllabus;
+}
+
+export function generateFullSchedule(rawSyllabus, options = {}) {
+  const syllabus = ensureRunnableSyllabus(rawSyllabus);
   const overloadDates = options.overloadDates ?? {};
   const shelvedRanges = mergeShelvedRanges(options.shelvedRanges ?? []);
   const mistakeCards = options.mistakeCards ?? [];
@@ -265,10 +297,7 @@ export function generateFullSchedule(syllabus, options = {}) {
   const days = [];
   for (let idx = 0; idx < allStudyDates.length; idx++) {
     const date = allStudyDates[idx];
-    const phase = phaseByDate.get(date);
-    if (!phase) {
-      throw new Error(`Date ${date} is not covered by any phase in syllabus`);
-    }
+    const phase = phaseByDate.get(date) ?? syllabus.phases[syllabus.phases.length - 1];
 
     const calCtx = autoCalendar
       ? resolveAutoCalendarContext(date)
