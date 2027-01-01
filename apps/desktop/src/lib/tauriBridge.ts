@@ -41,6 +41,12 @@ export interface GuardSnapshot {
   hostsMessage: string;
 }
 
+export interface RunningWindowApp {
+  processName: string;
+  windowTitle: string;
+  pid: number;
+}
+
 export interface ScreenCapturePayload {
   width: number;
   height: number;
@@ -255,6 +261,18 @@ export async function stopFocusGuard(): Promise<GuardSnapshot | null> {
 
 export async function getGuardSnapshot(): Promise<GuardSnapshot | null> {
   return tauriInvoke<GuardSnapshot>('get_guard_snapshot');
+}
+
+export async function listRunningWindowAppsNative(): Promise<RunningWindowApp[]> {
+  const res = await tauriInvoke<RunningWindowApp[]>('list_running_window_apps');
+  if (res) return res;
+  // Clean preview demo entries when running in plain browser without Tauri
+  return [
+    { processName: 'PotPlayerMini64.exe', windowTitle: '01_张宇高数基础30讲.mp4 - PotPlayer', pid: 1001 },
+    { processName: 'msedge.exe', windowTitle: '西电 841 机械原理精讲 - Microsoft Edge', pid: 1002 },
+    { processName: 'baidunetdisk.exe', windowTitle: '百度网盘 - 2028考研网课资料', pid: 1003 },
+    { processName: 'Obsidian.exe', windowTitle: '考研错题与笔记 - Obsidian', pid: 1004 }
+  ];
 }
 
 export async function resumeFromLockNative(): Promise<GuardSnapshot | null> {

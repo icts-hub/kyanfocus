@@ -44,6 +44,7 @@ import com.kyanfocus.ui.components.KyanGroupedCard
 import com.kyanfocus.ui.components.KyanHairline
 import com.kyanfocus.ui.components.KyanHaptics
 import com.kyanfocus.ui.components.KyanSpringPillButton
+import com.kyanfocus.ui.sheets.AppWhitelistSheet
 import com.kyanfocus.ui.theme.LocalKyanColors
 
 /**
@@ -61,9 +62,12 @@ fun SupervisionSettingsScreen(
     val context = LocalContext.current
     val settings by repository.settings.collectAsState()
     val activePlan by repository.activePlan.collectAsState()
+    val allowedLockPkgs by repository.allowedLockPackages.collectAsState()
     val githubStatus by gitHubSyncClient.connectionState.collectAsState()
     val realtimeStatus by realtimeClient.connectionState.collectAsState()
     val effectiveChannelStatus = if (settings.isGitHubSyncReady()) githubStatus else realtimeStatus
+
+    var showWhitelistSheet by remember { mutableStateOf(false) }
 
     var audit by remember { mutableStateOf(UsageStatsHelper.auditPermissions(context)) }
     var ghRepo by remember(settings.githubRepo) { mutableStateOf(settings.githubRepo.ifBlank { "icts-hub/kyanfocus-data" }) }
@@ -129,6 +133,42 @@ fun SupervisionSettingsScreen(
                     granted = audit.installPackagesGranted,
                     onClick = { UsageStatsHelper.openInstallUnknownAppsSettings(context) }
                 )
+                KyanHairline(Modifier.padding(horizontal = 16.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable {
+                            KyanHaptics.tick(context)
+                            showWhitelistSheet = true
+                        }
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "手动选择锁屏白名单 App（网课/背词放行）",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = colors.textPrimary
+                        )
+                        Text(
+                            text = "当前已放行 ${allowedLockPkgs.size} 个应用，点击可按本机已装 App 自由勾选",
+                            fontSize = 11.sp,
+                            color = colors.textTertiary
+                        )
+                    }
+                    Text(
+                        text = "去勾选 ›",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = colors.accentBlue,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(colors.accentBlue.copy(alpha = 0.10f))
+                            .padding(horizontal = 10.dp, vertical = 4.dp)
+                    )
+                }
             }
         }
 
@@ -494,6 +534,13 @@ fun SupervisionSettingsScreen(
                 }
             }
         }
+    }
+
+    if (showWhitelistSheet) {
+        AppWhitelistSheet(
+            repository = repository,
+            onDismiss = { showWhitelistSheet = false }
+        )
     }
 }
 

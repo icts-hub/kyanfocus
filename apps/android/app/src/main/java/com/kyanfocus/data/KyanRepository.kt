@@ -10,6 +10,7 @@ import com.kyanfocus.domain.MobileTask
 import com.kyanfocus.domain.PlanImporter
 import com.kyanfocus.domain.SubjectCode
 import com.kyanfocus.domain.SyncSettings
+import com.kyanfocus.supervision.FocusLockManager
 import com.kyanfocus.widget.KyanFocusWidgetProvider
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -49,6 +50,34 @@ class KyanRepository(private val context: Context) {
 
     private val _widgetCardIndex = MutableStateFlow(prefs.getInt(KEY_WIDGET_INDEX, 0))
     val widgetCardIndex: StateFlow<Int> = _widgetCardIndex.asStateFlow()
+
+    private val _allowedLockPackages = MutableStateFlow(loadAllowedLockPackages())
+    val allowedLockPackages: StateFlow<Set<String>> = _allowedLockPackages.asStateFlow()
+
+    init {
+        FocusLockManager.setUserAllowedPackages(_allowedLockPackages.value)
+    }
+
+    fun toggleAllowedLockPackage(packageName: String) {
+        val current = _allowedLockPackages.value
+        val next = if (current.contains(packageName)) current - packageName else current + packageName
+        updateAllowedLockPackages(next)
+    }
+
+    fun updateAllowedLockPackages(next: Set<String>) {
+        _allowedLockPackages.value = next
+        FocusLockManager.setUserAllowedPackages(next)
+        prefs.edit().putStringSet(KEY_ALLOWED_LOCK_PKGS, next).apply()
+    }
+
+    fun resetAllowedLockPackagesToDefault() {
+        updateAllowedLockPackages(FocusLockManager.DEFAULT_STUDY_PACKAGES)
+    }
+
+    private fun loadAllowedLockPackages(): Set<String> {
+        val saved = prefs.getStringSet(KEY_ALLOWED_LOCK_PKGS, null)
+        return saved?.toSet() ?: FocusLockManager.DEFAULT_STUDY_PACKAGES
+    }
 
     fun updateSettings(next: SyncSettings, triggerSync: Boolean = false) {
         _settings.value = next
@@ -554,5 +583,6 @@ class KyanRepository(private val context: Context) {
         private const val KEY_RING_MECH = "ring_mech"
         private const val KEY_RING_ENG = "ring_eng"
         private const val KEY_WIDGET_INDEX = "widget_card_idx"
+        private const val KEY_ALLOWED_LOCK_PKGS = "allowed_lock_pkgs"
     }
 }

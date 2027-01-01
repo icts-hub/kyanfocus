@@ -21,8 +21,8 @@ object FocusLockManager {
     val isLocked: Boolean
         get() = _state.value.isLocked
 
-    /** Packages allowed even during active lock (system dialer/UI, KyanFocus, and common study/lecture/vocab apps). */
-    private val defaultWhitelist = setOf(
+    /** System-essential packages always allowed during lock (dialer, system UI, KyanFocus, IME). */
+    private val systemEssentialWhitelist = setOf(
         "com.kyanfocus.android",
         "com.kyanfocus.android.debug",
         "com.android.systemui",
@@ -32,8 +32,11 @@ object FocusLockManager {
         "com.android.phone",
         "com.android.emergency",
         "com.android.packageinstaller",
-        "com.google.android.packageinstaller",
-        // Common Chinese online course, vocab, PDF & note apps
+        "com.google.android.packageinstaller"
+    )
+
+    /** Default study/lecture/vocab packages (100% user-editable via manual Whitelist Picker). */
+    val DEFAULT_STUDY_PACKAGES: Set<String> = setOf(
         "com.icourse163.mooc",
         "com.chaoxing.mobile",
         "com.able.wisdomtree",
@@ -56,9 +59,18 @@ object FocusLockManager {
         "com.microsoft.office.onenote"
     )
 
+    @Volatile
+    private var userAllowedPackages: Set<String> = DEFAULT_STUDY_PACKAGES
+
+    fun setUserAllowedPackages(packages: Set<String>) {
+        userAllowedPackages = packages
+    }
+
     fun isPackageAllowedDuringLock(packageName: String?): Boolean {
         if (packageName.isNullOrBlank()) return true
-        return defaultWhitelist.contains(packageName) || packageName.contains("inputmethod")
+        return systemEssentialWhitelist.contains(packageName) ||
+            userAllowedPackages.contains(packageName) ||
+            packageName.contains("inputmethod")
     }
 
     fun activateLock(

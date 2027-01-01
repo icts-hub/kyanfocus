@@ -24,6 +24,14 @@
         android:name="android.hardware.camera"
         android:required="false" />
 
+    <!-- Allow listing launchable user apps for manual Focus Lock Whitelist Picker (Android 11+ API 30-35) -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+    </queries>
+
     <application
         android:name=".KyanFocusApplication"
         android:allowBackup="true"

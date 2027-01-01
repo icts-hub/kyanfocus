@@ -176,6 +176,14 @@ pub struct ForegroundWindowInfo {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct RunningWindowApp {
+    pub process_name: String,
+    pub window_title: String,
+    pub pid: u32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct GuardSnapshot {
     pub active: bool,
     /// "idle" | "monitoring" | "warning_15s" | "locked_30s"
@@ -757,6 +765,117 @@ pub fn query_foreground_window() -> ForegroundWindowInfo {
         window_title: String::new(),
         pid: 0,
     }
+}
+
+/// Enumerate all visible top-level desktop windows so the user can visually pick
+/// whitelist apps by real window title instead of memorizing `.exe` filenames.
+#[cfg(target_os = "windows")]
+pub fn list_running_window_apps() -> Vec<RunningWindowApp> {
+    use std::collections::HashMap;
+    use windows::core::PWSTR;
+    use windows::Win32::Foundation::{BOOL, CloseHandle, HWND, LPARAM};
+    use windows::Win32::System::Threading::{
+        OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32,
+        PROCESS_QUERY_LIMITED_INFORMATION,
+    };
+    use windows::Win32::UI::WindowsAndMessaging::{
+        EnumWindows, GetWindowTextLengthW, GetWindowTextW, GetWindowThreadProcessId,
+        IsWindowVisible,
+    };
+
+    unsafe extern "system" fn enum_cb(hwnd: HWND, lparam: LPARAM) -> BOOL {
+        if !IsWindowVisible(hwnd).as_bool() {
+            return BOOL(1);
+        }
+        let len = GetWindowTextLengthW(hwnd);
+        if len <= 0 {
+            return BOOL(1);
+        }
+        let mut buf = vec![0u16; (len as usize) + 1];
+        let copied = GetWindowTextW(hwnd, &mut buf);
+        let title = String::from_utf16_lossy(&buf[..copied as usize]).trim().to_string();
+        if title.is_empty() {
+            return BOOL(1);
+        }
+
+        let mut pid: u32 = 0;
+        GetWindowThreadProcessId(hwnd, Some(&mut pid));
+        if pid == 0 {
+            return BOOL(1);
+        }
+
+        let mut process_name = String::new();
+        if let Ok(handle) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) {
+            let mut path_buf = vec![0u16; 512];
+            let mut size = path_buf.len() as u32;
+            let ok = QueryFullProcessImageNameW(
+                handle,
+                PROCESS_NAME_WIN32,
+                PWSTR(path_buf.as_mut_ptr()),
+                &mut size,
+            );
+            let _ = CloseHandle(handle);
+            if ok.is_ok() && size > 0 {
+                let full = String::from_utf16_lossy(&path_buf[..size as usize]);
+                process_name = full
+                    .rsplit(['\\', '/'])
+                    .next()
+                    .unwrap_or(&full)
+                    .to_string();
+            }
+        }
+
+        if process_name.is_empty() {
+            return BOOL(1);
+        }
+
+        let lower = process_name.to_ascii_lowercase();
+        let ignored = [
+            "kyanfocus",
+            "explorer.exe",
+            "textinputhost.exe",
+            "applicationframehost.exe",
+            "shellexperiencehost.exe",
+            "searchhost.exe",
+            "startmenuexperiencehost.exe",
+            "systemsettings.exe",
+        ];
+        if ignored.iter().any(|s| lower.contains(s)) {
+            return BOOL(1);
+        }
+
+        let map = &mut *(lparam.0 as *mut HashMap<String, RunningWindowApp>);
+        let replace = match map.get(&lower) {
+            None => true,
+            Some(prev) => title.chars().count() > prev.window_title.chars().count(),
+        };
+        if replace {
+            map.insert(
+                lower,
+                RunningWindowApp {
+                    process_name,
+                    window_title: title,
+                    pid,
+                },
+            );
+        }
+        BOOL(1)
+    }
+
+    let mut collected: HashMap<String, RunningWindowApp> = HashMap::new();
+    unsafe {
+        let ptr = &mut collected as *mut HashMap<String, RunningWindowApp> as isize;
+        let _ = EnumWindows(Some(enum_cb), LPARAM(ptr));
+    }
+
+    let mut list: Vec<RunningWindowApp> = collected.into_values().collect();
+    list.sort_by(|a, b| a.process_name.to_ascii_lowercase().cmp(&b.process_name.to_ascii_lowercase()));
+    list
+}
+
+#[cfg(not(target_os = "windows"))]
+pub fn list_running_window_apps() -> Vec<RunningWindowApp> {
+    Vec::new()
 }
 
 #[cfg(test)]

@@ -1,15 +1,31 @@
 import { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
-import { Shield, Scissors, Download, RotateCcw, ChevronDown, ChevronRight, Monitor, Bell } from 'lucide-react';
+import {
+  Shield,
+  Scissors,
+  Download,
+  RotateCcw,
+  ChevronDown,
+  ChevronRight,
+  Monitor,
+  Bell,
+  RefreshCw,
+  Plus,
+  X,
+  FolderOpen,
+  Check
+} from 'lucide-react';
 import { useKyanStore, type ThemeMode } from '../../store/useKyanStore';
 import { isGitHubSyncConfigured, testGitHubSyncConnection } from '../../lib/githubSync';
 import { testSupabaseConnection } from '../../lib/supabase';
 import {
   getAutostartStatusNative,
+  listRunningWindowAppsNative,
   restoreHostsGuardNative,
   sendWindowsNotificationNative,
   setAutostartEnabledNative,
-  toggleWindowFullscreenNative
+  toggleWindowFullscreenNative,
+  type RunningWindowApp
 } from '../../lib/tauriBridge';
 import { WEB_AI_TARGETS } from '../../lib/aiPrompts';
 import { APP_CURRENT_VERSION } from '../../lib/otaUpdater';
@@ -52,12 +68,22 @@ export function SettingsSheet() {
   const [aiUrl, setAiUrl] = useState(webAiUrl);
   const [mirror, setMirror] = useState(otaMirrorPrefix);
   const [domainsText, setDomainsText] = useState(guardConfig.blockedDomains.join(', '));
-  const [whitelistText, setWhitelistText] = useState(guardConfig.whitelistProcesses.join(', '));
   const [studyKeywordsText, setStudyKeywordsText] = useState((guardConfig.studyKeywords ?? []).join(', '));
   const [keywordsText, setKeywordsText] = useState(guardConfig.distractionKeywords.join(', '));
+  const [runningApps, setRunningApps] = useState<RunningWindowApp[]>([]);
+  const [scanningApps, setScanningApps] = useState(false);
+  const [customProcInput, setCustomProcInput] = useState('');
+  const [whitelistFilter, setWhitelistFilter] = useState('');
   const [testing, setTesting] = useState(false);
   const [autostartEnabled, setAutostartEnabled] = useState(false);
   const [autostartMsg, setAutostartMsg] = useState('');
+
+  const scanRunningApps = async () => {
+    setScanningApps(true);
+    const list = await listRunningWindowAppsNative();
+    setRunningApps(list);
+    setScanningApps(false);
+  };
 
   // Keep form synced whenever Settings opens (prevents stale state after KYANPAIR2 pairing!)
   useEffect(() => {
@@ -71,14 +97,49 @@ export function SettingsSheet() {
     setAiUrl(webAiUrl);
     setMirror(otaMirrorPrefix);
     setDomainsText(guardConfig.blockedDomains.join(', '));
-    setWhitelistText(guardConfig.whitelistProcesses.join(', '));
     setStudyKeywordsText((guardConfig.studyKeywords ?? []).join(', '));
     setKeywordsText(guardConfig.distractionKeywords.join(', '));
     void getAutostartStatusNative().then((st) => {
       setAutostartEnabled(st.enabled);
       setAutostartMsg(st.message);
     });
+    void scanRunningApps();
   }, [activeSheet, githubSyncConfig, supabaseConfig, webAiUrl, otaMirrorPrefix, guardConfig]);
+
+  const isWhitelisted = (procName: string) =>
+    guardConfig.whitelistProcesses.some((w) => w.toLowerCase() === procName.toLowerCase());
+
+  const toggleWhitelistProcess = (procName: string) => {
+    const clean = procName.trim();
+    if (!clean) return;
+    const exists = isWhitelisted(clean);
+    const nextList = exists
+      ? guardConfig.whitelistProcesses.filter((w) => w.toLowerCase() !== clean.toLowerCase())
+      : [...guardConfig.whitelistProcesses, clean];
+    updateGuardConfig({ whitelistProcesses: nextList });
+  };
+
+  const handleAddCustomProcess = () => {
+    const raw = customProcInput.trim();
+    if (!raw) return;
+    const normalized = raw.includes('.') ? raw : `${raw}.exe`;
+    if (!isWhitelisted(normalized)) {
+      updateGuardConfig({ whitelistProcesses: [...guardConfig.whitelistProcesses, normalized] });
+    }
+    setCustomProcInput('');
+    showToast(`已将 ${normalized} 加入学习白名单`);
+  };
+
+  const handlePickExeFile = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const exeName = file.name.trim();
+    if (exeName && !isWhitelisted(exeName)) {
+      updateGuardConfig({ whitelistProcesses: [...guardConfig.whitelistProcesses, exeName] });
+      showToast(`已从本地选择并放行 ${exeName}`);
+    }
+    e.target.value = '';
+  };
 
   const handleToggleAutostart = async (nextVal: boolean) => {
     const res = await setAutostartEnabledNative(nextVal);
@@ -109,7 +170,6 @@ export function SettingsSheet() {
     updateOtaMirrorPrefix(mirror);
     updateGuardConfig({
       blockedDomains: parseCsv(domainsText),
-      whitelistProcesses: parseCsv(whitelistText),
       studyKeywords: parseCsv(studyKeywordsText),
       distractionKeywords: parseCsv(keywordsText)
     });
@@ -412,7 +472,130 @@ export function SettingsSheet() {
               </div>
             </div>
 
-            {/* Editable Whitelist, Study Keywords, Distraction Keywords & Hosts Domains */}
+            {/* Visual Running-App & Local .exe Manual Whitelist Picker */}
+            <div className="kf-surface-card flex flex-col gap-2.5 p-3.5 text-[12px]">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-medium" style={{ color: 'var(--kf-text-primary)' }}>
+                  手动选择白名单软件（已放行 {guardConfig.whitelistProcesses.length} 个）
+                </span>
+                <div className="flex items-center gap-1.5">
+                  <label
+                    className="flex cursor-pointer items-center gap-1 rounded-full px-2.5 py-1 text-[11px]"
+                    style={{ background: 'var(--kf-fill-control)', color: 'var(--kf-text-primary)' }}
+                  >
+                    <FolderOpen className="h-3 w-3" />
+                    <span>选本地 .exe</span>
+                    <input
+                      type="file"
+                      accept=".exe"
+                      onChange={handlePickExeFile}
+                      className="hidden"
+                    />
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => void scanRunningApps()}
+                    className="flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px]"
+                    style={{ background: 'rgba(0, 122, 255, 0.11)', color: 'var(--kf-accent-blue)' }}
+                  >
+                    <RefreshCw className={`h-3 w-3 ${scanningApps ? 'animate-spin' : ''}`} />
+                    <span>扫描当前窗口</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Currently Running Windows — 1-click checkbox pick! */}
+              {runningApps.length > 0 && (
+                <div className="flex max-h-[144px] flex-col gap-1 overflow-y-auto pr-1">
+                  {runningApps.map((app) => {
+                    const checked = isWhitelisted(app.processName);
+                    return (
+                      <button
+                        key={app.processName}
+                        type="button"
+                        onClick={() => toggleWhitelistProcess(app.processName)}
+                        className="flex items-center justify-between gap-2.5 rounded-[10px] px-2.5 py-2 text-left transition-colors"
+                        style={{
+                          background: checked ? 'rgba(0, 122, 255, 0.09)' : 'var(--kf-fill-control)'
+                        }}
+                      >
+                        <div className="min-w-0 flex-1">
+                          <div className="truncate text-[12px] font-medium" style={{ color: 'var(--kf-text-primary)' }}>
+                            {app.windowTitle}
+                          </div>
+                          <div className="truncate text-[10px]" style={{ color: 'var(--kf-text-tertiary)' }}>
+                            {app.processName}
+                          </div>
+                        </div>
+                        <span
+                          className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full"
+                          style={
+                            checked
+                              ? { background: 'var(--kf-accent-blue)', color: '#FFFFFF' }
+                              : { border: '1.5px solid var(--kf-separator)' }
+                          }
+                        >
+                          {checked && <Check className="h-2.5 w-2.5" strokeWidth={2.8} />}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              {/* Manual Add + Filter Existing Whitelist Chips */}
+              <div className="flex gap-1.5">
+                <input
+                  value={customProcInput}
+                  onChange={(e) => setCustomProcInput(e.target.value)}
+                  onKeyDown={(e) => e.key === 'Enter' && handleAddCustomProcess()}
+                  placeholder="手动输入进程名添加（如 PotPlayerMini64.exe）"
+                  className="min-w-0 flex-1 rounded-[9px] px-3 py-1.5 text-[11px] outline-none"
+                  style={{ background: 'var(--kf-fill-control)', color: 'var(--kf-text-primary)' }}
+                />
+                <button
+                  type="button"
+                  onClick={handleAddCustomProcess}
+                  className="flex shrink-0 items-center gap-1 rounded-[9px] px-3 py-1.5 text-[11px] font-medium text-white"
+                  style={{ background: 'var(--kf-accent-blue)' }}
+                >
+                  <Plus className="h-3 w-3" />
+                  <span>添加</span>
+                </button>
+              </div>
+
+              <input
+                value={whitelistFilter}
+                onChange={(e) => setWhitelistFilter(e.target.value)}
+                placeholder="筛选已放行白名单（点标签 × 可移出）…"
+                className="rounded-[9px] px-3 py-1 text-[11px] outline-none"
+                style={{ background: 'var(--kf-fill-control)', color: 'var(--kf-text-primary)' }}
+              />
+
+              <div className="flex max-h-[96px] flex-wrap gap-1.5 overflow-y-auto pt-0.5">
+                {guardConfig.whitelistProcesses
+                  .filter((p) => !whitelistFilter.trim() || p.toLowerCase().includes(whitelistFilter.trim().toLowerCase()))
+                  .map((proc) => (
+                    <span
+                      key={proc}
+                      className="inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px]"
+                      style={{ background: 'var(--kf-fill-control)', color: 'var(--kf-text-secondary)' }}
+                    >
+                      <span>{proc}</span>
+                      <button
+                        type="button"
+                        onClick={() => toggleWhitelistProcess(proc)}
+                        title={`移出 ${proc}`}
+                        className="rounded-full p-0.5 hover:bg-black/10 hover:text-[var(--kf-accent-red)] dark:hover:bg-white/10"
+                      >
+                        <X className="h-2.5 w-2.5" />
+                      </button>
+                    </span>
+                  ))}
+              </div>
+            </div>
+
+            {/* Editable Study Keywords, Distraction Keywords & Hosts Domains */}
             <div className="kf-surface-card flex flex-col gap-2 p-3.5 text-[12px]">
               <label style={{ color: 'var(--kf-text-secondary)' }}>
                 网课 / 学习免检标题关键词（即使在 B站/YouTube 含这些词也永不拦截）
@@ -434,13 +617,6 @@ export function SettingsSheet() {
               <input
                 value={domainsText}
                 onChange={(e) => setDomainsText(e.target.value)}
-                className="rounded-[9px] px-3 py-1.5 text-[12px] outline-none"
-                style={{ background: 'var(--kf-fill-control)', color: 'var(--kf-text-primary)' }}
-              />
-              <label style={{ color: 'var(--kf-text-secondary)' }}>学习白名单进程名（含常见播放器/网盘/浏览器）</label>
-              <input
-                value={whitelistText}
-                onChange={(e) => setWhitelistText(e.target.value)}
                 className="rounded-[9px] px-3 py-1.5 text-[12px] outline-none"
                 style={{ background: 'var(--kf-fill-control)', color: 'var(--kf-text-primary)' }}
               />

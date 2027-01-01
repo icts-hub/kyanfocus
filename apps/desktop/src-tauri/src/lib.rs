@@ -7,7 +7,7 @@ mod win11_native;
 
 use ai_bridge::ScreenCapturePayload;
 use hosts_guard::HostsGuardResult;
-use monitor::{ForegroundWindowInfo, GuardConfig, GuardSnapshot, GuardState};
+use monitor::{ForegroundWindowInfo, GuardConfig, GuardSnapshot, GuardState, RunningWindowApp};
 use smtc::SmtcStatus;
 use std::sync::atomic::{AtomicBool, Ordering};
 use tauri::{
@@ -228,6 +228,11 @@ fn get_guard_snapshot(guard: State<'_, GuardState>) -> GuardSnapshot {
 #[tauri::command]
 fn get_foreground_window_info() -> ForegroundWindowInfo {
     monitor::query_foreground_window()
+}
+
+#[tauri::command]
+fn list_running_window_apps() -> Vec<RunningWindowApp> {
+    monitor::list_running_window_apps()
 }
 
 #[tauri::command]
@@ -526,6 +531,7 @@ pub fn run() {
             stop_focus_guard,
             get_guard_snapshot,
             get_foreground_window_info,
+            list_running_window_apps,
             resume_from_lock,
             unlock_with_abandon_reason,
             trigger_guard_simulation,
