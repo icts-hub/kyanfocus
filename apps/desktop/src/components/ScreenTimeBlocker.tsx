@@ -90,16 +90,14 @@ export function ScreenTimeBlocker() {
               className="text-[28px] font-semibold tracking-[-0.025em]"
               style={{ color: 'var(--kf-text-primary)' }}
             >
-              专注限额已触发
+              专注锁定
             </h1>
 
             <p
               className="mt-2.5 max-w-[380px] text-[14px] leading-relaxed"
               style={{ color: 'var(--kf-text-secondary)' }}
             >
-              {activeFocus
-                ? `你正在执行「${activeFocus.taskTitle}」。已检测到偏离白名单窗口超过 30 秒，常规 Alt+F4 已锁定。`
-                : '专注监督锁已激活。请关闭无关窗口，回到西电机电 2028 备考节奏。'}
+              {activeFocus ? activeFocus.taskTitle : 'KyanFocus'}
             </p>
 
             {/* Offending Process / Window Evidence Pill */}
@@ -134,10 +132,10 @@ export function ScreenTimeBlocker() {
               style={{ background: 'var(--kf-accent-blue)' }}
             >
               <ArrowLeft className="h-4 w-4" />
-              <span>回到学习（关闭摸鱼窗口）</span>
+              <span>回到学习</span>
             </motion.button>
 
-            {/* 1-Click False-Positive Escape Hatch for Online Lectures / Study Tools */}
+            {/* 1-Click False-Positive Escape Hatch */}
             <motion.button
               type="button"
               whileTap={TAP_FEEDBACK}
@@ -154,7 +152,7 @@ export function ScreenTimeBlocker() {
                 color: 'var(--kf-text-primary)'
               }}
             >
-              这是网课 / 学习窗口，立即放行（不记红标）
+              放行此窗口
             </motion.button>
 
             {/* Anti-Cheat 30s Cooldown & >=15-char Reason Abandonment Drawer */}
@@ -165,7 +163,7 @@ export function ScreenTimeBlocker() {
                 className="mt-5 text-[13px] transition-opacity hover:opacity-100"
                 style={{ color: 'var(--kf-text-tertiary)' }}
               >
-                输入放弃理由（需等待 {cooldown > 0 ? `${cooldown} 秒` : '30 秒'}冷静期）
+                放弃专注 {cooldown > 0 ? `(${cooldown}s)` : ''}
               </button>
             ) : (
               <motion.div
@@ -176,7 +174,7 @@ export function ScreenTimeBlocker() {
               >
                 <div className="flex items-center justify-between text-[12px]">
                   <span className="font-medium" style={{ color: 'var(--kf-text-primary)' }}>
-                    强行放弃将存档至违规记录并留下不可删除红标
+                    放弃理由
                   </span>
                   <span
                     className="kf-tabular font-semibold"
@@ -184,7 +182,7 @@ export function ScreenTimeBlocker() {
                       color: cooldown > 0 ? 'var(--kf-accent-amber)' : 'var(--kf-accent-red)'
                     }}
                   >
-                    {cooldown > 0 ? `冷静期 ${String(cooldown).padStart(2, '0')}s` : '冷静期已满'}
+                    {cooldown > 0 ? `${String(cooldown).padStart(2, '0')}s` : '可提交'}
                   </span>
                 </div>
 
@@ -192,7 +190,7 @@ export function ScreenTimeBlocker() {
                   rows={3}
                   value={reason}
                   onChange={(e) => setReason(e.target.value)}
-                  placeholder="请如实手打至少 15 字的放弃理由（例如：临时收到导师通知须立刻前往实验室处理器材）…"
+                  placeholder="至少 15 字"
                   className="w-full resize-none rounded-[12px] px-3.5 py-2.5 text-[13px] outline-none"
                   style={{
                     background: 'var(--kf-fill-control)',

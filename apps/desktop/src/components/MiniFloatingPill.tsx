@@ -52,11 +52,11 @@ export function MiniFloatingPill({ onExitMiniMode }: MiniFloatingPillProps) {
             {activeFocus
               ? `${subjectNames[activeFocus.subject]} · ${activeFocus.taskTitle}`
               : breakCountdownSeconds > 0
-              ? '专注完成 · 休息倒计时'
-              : 'KyanFocus 悬浮待命 · 按 Alt+M 展开'}
+              ? '休息中'
+              : 'KyanFocus'}
           </div>
           <div className="text-[10px] text-[#8E8E93]">
-            {guardConfig.lectureMode ? '网课模式已开 · 听课免拦截' : '标准专注监督中'}
+            {guardConfig.lectureMode ? '网课模式' : '专注中'}
           </div>
         </div>
       </div>

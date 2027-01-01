@@ -121,7 +121,7 @@ export function SpotlightModal() {
               if (e.key === 'Escape') setSpotlightOpen(false);
               if (e.key === 'Enter') executeCommand();
             }}
-            placeholder="开 50 数学 · 搁置 7 天 · 从今天重排 · 记 错题 1000题 P14 · 杂 取快递 · 搜 自由度"
+            placeholder="命令或公式搜索…"
             className="w-full bg-transparent text-[18px] outline-none placeholder:text-[var(--kf-text-tertiary)]"
             style={{ color: 'var(--kf-text-primary)' }}
           />
@@ -147,23 +147,20 @@ export function SpotlightModal() {
               <div className="min-w-0 flex-1 pr-3">
                 <div className="truncate text-[14px] font-medium" style={{ color: 'var(--kf-accent-blue)' }}>
                   {parsed.type === 'start_focus'
-                    ? `开启 ${parsed.minutes} 分钟「${parsed.subjectLabel}」专注并同步锁机`
+                    ? `专注 ${parsed.minutes} 分钟 · ${parsed.subjectLabel}`
                     : parsed.type === 'shelve_days'
-                    ? `先搁置 ${parsed.days} 天（0 任务无红标），从 ${addDays(selectedDate, parsed.days as number)} 自动重排剩余计划`
+                    ? `搁置 ${parsed.days} 天 → ${addDays(selectedDate, parsed.days as number)} 恢复`
                     : parsed.type === 'reflow_from_today'
-                    ? `打开搁置与重排面板，清空旧欠账并从今日重新排程`
+                    ? `搁置与重排`
                     : parsed.type === 'defer_subject'
-                    ? `按「${parsed.strategy === 'spread_phase' ? '均匀分摊本阶段' : '顺延至明日'}」重排 ${parsed.subjectLabel}`
+                    ? `${parsed.strategy === 'spread_phase' ? '分摊' : '顺延'} · ${parsed.subjectLabel}`
                     : parsed.type === 'log_mistake'
-                    ? `速记错题：${parsed.bookRef}${parsed.pageNo ? ` P${parsed.pageNo}` : ''}${parsed.questionNo ? ` #${parsed.questionNo}` : ''}`
+                    ? `记错题：${parsed.bookRef}${parsed.pageNo ? ` P${parsed.pageNo}` : ''}${parsed.questionNo ? ` #${parsed.questionNo}` : ''}`
                     : parsed.type === 'thought_dump'
-                    ? `静音暂存杂念：「${parsed.content}」`
+                    ? `暂存：${parsed.content}`
                     : parsed.type === 'formula_lookup'
-                    ? `复制命中公式：${(parsed.matches as Array<{ title: string }>)[0]?.title}`
-                    : `站内检索：「${query}」`}
-                </div>
-                <div className="text-[11px]" style={{ color: 'var(--kf-text-secondary)' }}>
-                  纯本地毫秒级中文解析 · 按 Enter 立即执行
+                    ? `复制：${(parsed.matches as Array<{ title: string }>)[0]?.title}`
+                    : `${query}`}
                 </div>
               </div>
               <span className="kf-tabular text-[12px] font-medium" style={{ color: 'var(--kf-accent-blue)' }}>
@@ -174,30 +171,16 @@ export function SpotlightModal() {
 
           {/* Quick Syntax Examples when empty */}
           {!query.trim() && (
-            <div className="flex flex-col gap-1">
-              {[
-                { cmd: '开 50 数学', desc: '立即开启 50 分钟数学一专注并唤起灵动岛' },
-                { cmd: '搁置 7 天', desc: '暂时没空先休战 7 天（0 任务无红标），到期自动重排全部剩余计划' },
-                { cmd: '记 错题 1000题 P14 #1.8', desc: '预填书名页码直接弹出艾宾浩斯速记抽屉' },
-                { cmd: '杂 下课取机械原理真题快递', desc: '专注中静音暂存，休息时轻推提醒' }
-              ].map((ex) => (
+            <div className="flex flex-wrap gap-1.5 px-2 py-1">
+              {['开 50 数学', '搁置 7 天', '记 错题 1000题 P14', '杂 取快递'].map((cmd) => (
                 <button
-                  key={ex.cmd}
+                  key={cmd}
                   type="button"
-                  onClick={() => setQuery(ex.cmd)}
-                  className="flex items-center justify-between rounded-[10px] px-3 py-2 text-left hover:bg-black/[0.04] dark:hover:bg-white/[0.06]"
+                  onClick={() => setQuery(cmd)}
+                  className="rounded-full px-3 py-1 text-[12px]"
+                  style={{ background: 'var(--kf-fill-control)', color: 'var(--kf-text-secondary)' }}
                 >
-                  <div>
-                    <div className="text-[13px] font-medium" style={{ color: 'var(--kf-text-primary)' }}>
-                      {ex.cmd}
-                    </div>
-                    <div className="text-[11px]" style={{ color: 'var(--kf-text-tertiary)' }}>
-                      {ex.desc}
-                    </div>
-                  </div>
-                  <span className="text-[11px]" style={{ color: 'var(--kf-text-tertiary)' }}>
-                    指令
-                  </span>
+                  {cmd}
                 </button>
               ))}
             </div>

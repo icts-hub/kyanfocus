@@ -62,8 +62,7 @@ export function ShelveReflowSheet() {
   return (
     <BottomSheet
       open={activeSheet === 'shelve'}
-      title="搁置任务与择日重排"
-      subtitle="暂时没空就先体面搁置；回来时零欠账、无红标，直接按新日期重算全部剩余计划"
+      title="搁置与重排"
       onClose={closeSheet}
     >
       <div className="flex flex-col gap-4">
@@ -74,8 +73,8 @@ export function ShelveReflowSheet() {
         >
           {(
             [
-              ['shelve', '先搁置几天，到期重排'],
-              ['resume', '已搁置几天，今天重启']
+              ['shelve', '搁置几天'],
+              ['resume', '从今日重启']
             ] as const
           ).map(([key, label]) => {
             const active = mode === key;
@@ -221,7 +220,7 @@ export function ShelveReflowSheet() {
 
               <div className="mt-1 flex flex-col gap-1">
                 <div className="text-[11px]" style={{ color: 'var(--kf-text-tertiary)' }}>
-                  {preview.resumeDate} 恢复当日将无缝接续（剩余 {preview.remainingActiveStudyDays} 个有效日，不丢任何章节）：
+                  {preview.resumeDate} 恢复预览（剩 {preview.remainingActiveStudyDays} 天）
                 </div>
                 {resumeCoreTasks.slice(0, 3).map((t) => (
                   <div
@@ -260,10 +259,7 @@ export function ShelveReflowSheet() {
             {dayPlan.isShelved && (
               <div className="kf-surface-card flex flex-col gap-2 p-4">
                 <div className="text-[14px] font-medium" style={{ color: 'var(--kf-text-primary)' }}>
-                  今日原本处于搁置休战期
-                </div>
-                <div className="text-[12px]" style={{ color: 'var(--kf-text-secondary)' }}>
-                  如果你今天已经有空，可以直接取消今日及之后的搁置窗口，立刻从 {selectedDate} 恢复全盘排程。
+                  今日处于搁置期
                 </div>
                 <motion.button
                   type="button"
@@ -273,7 +269,7 @@ export function ShelveReflowSheet() {
                   className="mt-1 w-full rounded-[10px] py-2 text-[13px] font-medium text-white"
                   style={{ background: 'var(--kf-accent-blue)' }}
                 >
-                  提前到今日（{selectedDate}）恢复学习并重排
+                  从今日恢复
                 </motion.button>
               </div>
             )}
@@ -281,18 +277,12 @@ export function ShelveReflowSheet() {
             <div className="kf-surface-card flex flex-col gap-2.5 p-4">
               <div className="flex items-center justify-between">
                 <span className="text-[14px] font-medium" style={{ color: 'var(--kf-text-primary)' }}>
-                  {shelvedGap.hasGap
-                    ? `自动检测到连续搁置 ${shelvedGap.idleDays} 天`
-                    : '将过去未学日期归档为搁置期，从今日重启'}
+                  归档 {effectiveGapStart} ~ {addDays(selectedDate, -1)}
                 </span>
                 <span className="kf-tabular text-[12px]" style={{ color: 'var(--kf-accent-blue)' }}>
-                  共 {gapDaysCount} 天
+                  {gapDaysCount} 天
                 </span>
               </div>
-
-              <p className="text-[12px]" style={{ color: 'var(--kf-text-secondary)' }}>
-                把 {effectiveGapStart} 至 {addDays(selectedDate, -1)} 标记为休战搁置期，彻底清空堆积的逾期任务与落后红标，将全部未学章节从今日（{selectedDate}）起按剩余考期重新均匀安排。
-              </p>
 
               {!shelvedGap.hasGap && (
                 <div className="flex items-center justify-between gap-2 pt-1 text-[12px]">
@@ -320,7 +310,7 @@ export function ShelveReflowSheet() {
                 className="mt-1 w-full rounded-[12px] py-2.5 text-[14px] font-medium text-white"
                 style={{ background: 'var(--kf-accent-blue)' }}
               >
-                归档这 {gapDaysCount} 天为搁置期，从今日零负担重排
+                归档并从今日重排
               </motion.button>
             </div>
           </div>

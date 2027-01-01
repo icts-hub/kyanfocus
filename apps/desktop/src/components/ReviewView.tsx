@@ -70,9 +70,6 @@ export function ReviewView() {
           >
             复盘与精力
           </h1>
-          <p className="mt-1 text-[13px]" style={{ color: 'var(--kf-text-secondary)' }}>
-            纯本地 14 天趋势聚合 · 去鸡汤克制诊断 · ¥0 成本一键打包周复盘 Prompt 桥接网页 AI
-          </p>
         </div>
 
         <motion.button
@@ -84,7 +81,7 @@ export function ReviewView() {
           style={{ background: 'var(--kf-accent-blue)' }}
         >
           <Copy className="h-3.5 w-3.5" />
-          <span>一键生成周复盘 Prompt</span>
+          <span>周复盘 Prompt</span>
           <ExternalLink className="h-3 w-3 opacity-80" />
         </motion.button>
       </header>
@@ -166,7 +163,7 @@ export function ReviewView() {
             rows={3}
             value={note}
             onChange={(e) => setNote(e.target.value)}
-            placeholder="记录今日卡壳章节与明日首项动作…"
+            placeholder="复盘备注"
             className="resize-none rounded-[12px] p-3 text-[13px] outline-none"
             style={{ background: 'var(--kf-fill-control)', color: 'var(--kf-text-primary)' }}
           />

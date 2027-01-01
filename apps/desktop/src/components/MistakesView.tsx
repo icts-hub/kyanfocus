@@ -26,9 +26,6 @@ export function MistakesView() {
           >
             错题队列
           </h1>
-          <p className="mt-1 text-[13px]" style={{ color: 'var(--kf-text-secondary)' }}>
-            Anki-Lite 艾宾浩斯间隔算法（1 / 3 / 7 / 15 / 30 天）· 支持拖图到灵动岛一键入库
-          </p>
         </div>
 
         <div className="flex items-center gap-3">
@@ -76,11 +73,8 @@ export function MistakesView() {
         {visible.length === 0 ? (
           <div className="kf-surface-card px-8 py-12 text-center">
             <div className="text-[15px] font-medium" style={{ color: 'var(--kf-text-primary)' }}>
-              {filter === 'due' ? '今日到期错题已全部清零' : '暂无错题记录'}
+              {filter === 'due' ? '今日到期错题已清零' : '暂无错题'}
             </div>
-            <p className="mt-1 text-[12px]" style={{ color: 'var(--kf-text-tertiary)' }}>
-              可直接把题目截图拖入顶部灵动岛，或点击右上角「速记错题」录入。
-            </p>
           </div>
         ) : (
           visible.map((card) => (

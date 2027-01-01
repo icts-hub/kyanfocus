@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
-import { Download, RefreshCw, ShieldCheck, CheckCircle2 } from 'lucide-react';
+import { Download, RefreshCw, CheckCircle2 } from 'lucide-react';
 import { useKyanStore } from '../../store/useKyanStore';
 import {
   APP_CURRENT_VERSION,
@@ -50,8 +50,7 @@ export function UpdateSheet() {
   return (
     <BottomSheet
       open={activeSheet === 'update'}
-      title="软件更新 · GitHub Releases OTA"
-      subtitle="严格 ¥0 成本自动分发 · Ed25519 签名校验 · 重启前强制还原系统 hosts"
+      title="软件更新"
       onClose={() => !installing && closeSheet()}
     >
       <div className="flex flex-col gap-4">
@@ -73,7 +72,7 @@ export function UpdateSheet() {
               </span>
             </div>
             <div className="text-[12px]" style={{ color: 'var(--kf-text-tertiary)' }}>
-              更新通道：{otaInfo?.sourceLabel ?? (otaMirrorPrefix ? `镜像加速 (${otaMirrorPrefix})` : 'GitHub Releases')}
+              {otaMirrorPrefix ? otaMirrorPrefix : 'GitHub Releases'}
             </div>
           </div>
 
@@ -123,30 +122,14 @@ export function UpdateSheet() {
               />
               <div className="flex flex-col gap-1 text-[12px]">
                 <span className="font-medium" style={{ color: 'var(--kf-text-primary)' }}>
-                  {otaInfo?.error ? '更新源连接受限' : '已是当前最新版本'}
+                  {otaInfo?.error ? '检测失败' : '已是最新版本'}
                 </span>
-                <span style={{ color: 'var(--kf-text-secondary)' }}>
-                  {otaInfo?.error ||
-                    otaInfo?.notes ||
-                    '推送 v*.*.* Git Tag 后，GitHub Actions 将自动编译、签名并发布 latest.json 至 Releases。'}
-                </span>
+                {otaInfo?.error && (
+                  <span style={{ color: 'var(--kf-text-secondary)' }}>{otaInfo.error}</span>
+                )}
               </div>
             </div>
           )}
-        </div>
-
-        {/* Safe Pre-Restart Hook Guarantee */}
-        <div
-          className="flex items-center gap-2.5 rounded-[12px] px-3.5 py-2.5 text-[12px]"
-          style={{
-            background: 'rgba(0, 122, 255, 0.08)',
-            color: 'var(--kf-accent-blue)'
-          }}
-        >
-          <ShieldCheck className="h-4 w-4 shrink-0" />
-          <span>
-            安全重启保障：更新重启前 Rust 层强制还原系统 hosts 并清理专注锁，绝不残留拦截状态。
-          </span>
         </div>
 
         {/* Live Progress Bar when Installing */}
@@ -179,17 +162,17 @@ export function UpdateSheet() {
           disabled={installing}
           whileTap={TAP_FEEDBACK}
           transition={IOS_SPRING}
-          onClick={() => void handleInstall()}
+          onClick={() => void (otaInfo?.available ? handleInstall() : checkOtaUpdate(false))}
           className="flex w-full items-center justify-center gap-2 rounded-[12px] py-2.5 text-[14px] font-medium text-white disabled:opacity-60"
           style={{ background: 'var(--kf-accent-blue)' }}
         >
           <Download className="h-4 w-4" />
           <span>
             {installing
-              ? '正在安全更新中…'
+              ? '正在更新…'
               : otaInfo?.available
-              ? `立即更新至 v${otaInfo.latestVersion} 并安全重启`
-              : '演练更新前安全还原钩子（hosts 清理）'}
+              ? `更新至 v${otaInfo.latestVersion}`
+              : '重新检测'}
           </span>
         </motion.button>
       </div>

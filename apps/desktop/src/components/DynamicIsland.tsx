@@ -175,10 +175,10 @@ export function DynamicIsland() {
     smtc.available && smtc.title
       ? `${smtc.title}${smtc.artist ? ` · ${smtc.artist}` : ''}`
       : noisePreset === 'rain'
-      ? '图书馆细雨 · 本地合成白噪音'
+      ? '雨声'
       : noisePreset === 'library'
-      ? '深夜自习室 · 本地环境底噪'
-      : 'SMTC 媒体就绪 · 可切白噪音';
+      ? '自习室'
+      : '白噪音';
 
   return (
     <div className="no-drag pointer-events-none fixed left-[232px] right-0 top-3 z-40 flex justify-center">
@@ -223,9 +223,9 @@ export function DynamicIsland() {
                 }}
               >
                 <Upload className="h-5 w-5 text-[#64B5FF]" strokeWidth={1.7} />
-                <div className="text-[14px] font-medium text-white">松手收容题目截图</div>
+                <div className="text-[14px] font-medium text-white">松手收为错题</div>
                 <div className="text-[11px] text-[#8E8E93]">
-                  自动继承「{subjectNames[activeFocus?.subject ?? 'math1']}」并归档至艾宾浩斯错题队列
+                  {subjectNames[activeFocus?.subject ?? 'math1']}
                 </div>
               </div>
             </motion.div>
@@ -241,7 +241,7 @@ export function DynamicIsland() {
               <div className="flex min-w-0 items-center gap-2.5">
                 <span className="h-2 w-2 shrink-0 rounded-full bg-[#FF9F0A]" />
                 <span className="truncate text-[13px] text-[#F5F5F7]">
-                  {warningCountdown} 秒后开启专注锁，回来继续吧
+                  {warningCountdown} 秒后锁定
                 </span>
               </div>
               <div className="flex shrink-0 items-center gap-1.5">
@@ -280,8 +280,8 @@ export function DynamicIsland() {
                 <Sparkles className="h-3.5 w-3.5 shrink-0 text-[#64B5FF]" />
                 <span className="truncate text-[12px] text-[#F5F5F7]">
                   {aiRelay.step === 'image_copied'
-                    ? `已复制题目图 → Ctrl+V 贴图后，点此切「${aiRelay.scenarioLabel}」提示词`
-                    : `已切为「${aiRelay.scenarioLabel}」提示词 → Ctrl+V 发送，听懂后收为错题`}
+                    ? `已复制图片 · ${aiRelay.scenarioLabel}`
+                    : `已复制提示词 · ${aiRelay.scenarioLabel}`}
                 </span>
               </div>
 
@@ -347,11 +347,11 @@ export function DynamicIsland() {
                   <div className="text-[11px] text-[#8E8E93]">
                     {activeFocus
                       ? activeFocus.paused
-                        ? '已暂停 · 随时可继续'
-                        : guardSnapshot.hostsActive
-                        ? 'Win32 监督 + hosts 屏蔽运行中 · 拖拽图片可收容错题'
-                        : 'Win32 前台窗口监督运行中 · 拖拽图片可收容错题'
-                      : '杂念暂存箱已就绪，可顺手清理待办'}
+                        ? '已暂停'
+                        : guardConfig.lectureMode
+                        ? '网课模式'
+                        : '专注中'
+                      : '休息中'}
                   </div>
                 </div>
 

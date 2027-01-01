@@ -181,19 +181,13 @@ fun TodayScreen(
                     )
                     Spacer(Modifier.height(6.dp))
                     Text(
-                        text = "安心处理手头的事，计划将于 ${settings.shelvedUntilDate} 自动重排恢复",
+                        text = "搁置至 ${settings.shelvedUntilDate}",
                         style = MaterialTheme.typography.titleMedium,
                         color = colors.textPrimary
                     )
-                    Spacer(Modifier.height(6.dp))
-                    Text(
-                        text = "搁置期间 0 任务、无红标、不计断签，所有未学章节均已无缝顺移保留。",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = colors.textSecondary
-                    )
                     Spacer(Modifier.height(14.dp))
                     KyanSpringPillButton(
-                        text = "提前到今天恢复并重排",
+                        text = "今天恢复",
                         onClick = { repository.resumeEarlyToday() },
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -230,7 +224,7 @@ fun TodayScreen(
             // 3. Core Must-Do Tasks (Tap play -> Enter OLED Clock Lock immediately!)
             item {
                 Text(
-                    text = "核心必做 · 点击右侧播放即刻锁机专注",
+                    text = "核心必做",
                     fontSize = 12.sp,
                     color = colors.textTertiary,
                     modifier = Modifier.padding(horizontal = 4.dp)
@@ -271,7 +265,7 @@ fun TodayScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "到期错题 · 艾宾浩斯队列",
+                            text = "到期错题",
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Medium,
                             color = colors.textSecondary
@@ -318,7 +312,7 @@ fun TodayScreen(
                         }
                     } else {
                         Text(
-                            text = "今日到期错题已全部清零，去拍照桥接网页 AI 攻克新题吧。",
+                            text = "今日到期错题已清零",
                             fontSize = 13.sp,
                             color = colors.textTertiary
                         )

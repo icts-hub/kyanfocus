@@ -119,15 +119,10 @@ fun AppWhitelistSheet(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "手动选择锁屏白名单 App",
+                        text = "白名单 App · ${allowed.size}",
                         fontSize = 18.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = colors.textPrimary
-                    )
-                    Text(
-                        text = "勾选的应用在专注锁屏期间允许切换使用（当前已放行 ${allowed.size} 个）",
-                        fontSize = 12.sp,
-                        color = colors.textTertiary
                     )
                 }
             }
@@ -135,7 +130,7 @@ fun AppWhitelistSheet(
             OutlinedTextField(
                 value = query,
                 onValueChange = { query = it },
-                placeholder = { Text("搜索本机已安装应用名或包名…", fontSize = 12.sp) },
+                placeholder = { Text("搜索应用", fontSize = 12.sp) },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )

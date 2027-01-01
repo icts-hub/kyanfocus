@@ -101,15 +101,10 @@ fun PlanImportSheet(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Text(
-                text = "导入或切换备考计划",
+                text = "计划与导入",
                 fontSize = 18.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = colors.textPrimary
-            )
-            Text(
-                text = "支持静态 URL 订阅（GitHub Pages/Raw）、JSON/Markdown/CSV 导入与双端同步",
-                fontSize = 12.sp,
-                color = colors.textTertiary
             )
 
             // Segmented Switch
@@ -203,7 +198,7 @@ fun PlanImportSheet(
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Text(
-                        text = "静态托管计划 URL 订阅（GitHub Pages / Raw JSON · 免登录）",
+                        text = "URL 订阅",
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Medium,
                         color = colors.textPrimary
@@ -211,7 +206,7 @@ fun PlanImportSheet(
                     OutlinedTextField(
                         value = staticUrl,
                         onValueChange = { staticUrl = it },
-                        placeholder = { Text("https://raw.githubusercontent.com/.../plan.json", fontSize = 12.sp) },
+                        placeholder = { Text("https://.../plan.json", fontSize = 12.sp) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -242,7 +237,7 @@ fun PlanImportSheet(
                         }
                     }
                     KyanSpringPillButton(
-                        text = if (fetchingUrl) "正在拉取静态计划…" else "拉取并订阅该静态 URL",
+                        text = if (fetchingUrl) "拉取中…" else "拉取",
                         primary = true,
                         enabled = !fetchingUrl && staticUrl.isNotBlank(),
                         onClick = {
@@ -285,13 +280,13 @@ fun PlanImportSheet(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     KyanSpringPillButton(
-                        text = "选择文件 (.json/.md/.csv)",
+                        text = "选择文件",
                         primary = false,
                         onClick = { filePicker.launch(arrayOf("*/*")) },
                         modifier = Modifier.weight(1f)
                     )
                     KyanSpringPillButton(
-                        text = "复制当前计划 JSON",
+                        text = "导出 JSON",
                         primary = false,
                         onClick = {
                             val json = PlanImporter.buildPortableSyllabusJson(activePlan, tasks)
@@ -308,7 +303,7 @@ fun PlanImportSheet(
                     onValueChange = { rawText = it },
                     placeholder = {
                         Text(
-                            text = "粘贴 KyanFocus JSON、AI 生成的 ```json``` 计划块、Markdown 大纲或 CSV…",
+                            text = "粘贴 JSON / Markdown / CSV",
                             fontSize = 12.sp
                         )
                     },
@@ -348,7 +343,7 @@ fun PlanImportSheet(
                 Spacer(Modifier.height(2.dp))
 
                 KyanSpringPillButton(
-                    text = "确认导入并双端同步",
+                    text = "确认导入",
                     primary = true,
                     enabled = preview is PlanImportResult.Success,
                     onClick = {

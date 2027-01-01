@@ -169,8 +169,7 @@ export function PlanImportSheet() {
   return (
     <BottomSheet
       open={activeSheet === 'planImport'}
-      title="计划导入与双端同步"
-      subtitle="GitHub 静态计划订阅 · JSON / Markdown / CSV 导入 · GitHub 私有仓 ¥0 永不休眠同步"
+      title="计划与同步"
       onClose={closeSheet}
     >
       <div className="flex flex-col gap-4">
@@ -264,14 +263,14 @@ export function PlanImportSheet() {
               <div className="flex items-center justify-between text-[12px]">
                 <span className="flex items-center gap-1.5 font-medium" style={{ color: 'var(--kf-text-primary)' }}>
                   <Globe className="h-3.5 w-3.5" style={{ color: 'var(--kf-accent-blue)' }} />
-                  <span>静态托管计划 URL 订阅（GitHub Pages / Raw JSON · 免登录）</span>
+                  <span>URL 订阅</span>
                 </span>
               </div>
               <div className="flex gap-2">
                 <input
                   value={staticUrl}
                   onChange={(e) => setStaticUrl(e.target.value)}
-                  placeholder="https://raw.githubusercontent.com/.../plan.json"
+                  placeholder="https://.../plan.json"
                   className="min-w-0 flex-1 rounded-[9px] px-3 py-1.5 text-[12px] outline-none"
                   style={{ background: 'var(--kf-fill-control)', color: 'var(--kf-text-primary)' }}
                 />
@@ -283,13 +282,10 @@ export function PlanImportSheet() {
                   className="shrink-0 rounded-[9px] px-3.5 py-1.5 text-[12px] font-medium text-white disabled:opacity-50"
                   style={{ background: 'var(--kf-accent-blue)' }}
                 >
-                  {fetchingUrl ? '拉取中…' : '拉取并订阅'}
+                  {fetchingUrl ? '拉取中…' : '拉取'}
                 </motion.button>
               </div>
               <div className="flex flex-wrap items-center gap-1.5">
-                <span className="text-[11px]" style={{ color: 'var(--kf-text-tertiary)' }}>
-                  官方静态源：
-                </span>
                 {OFFICIAL_STATIC_PLANS.map((p) => (
                   <button
                     key={p.id}
@@ -313,7 +309,7 @@ export function PlanImportSheet() {
                 style={{ background: 'var(--kf-fill-control)', color: 'var(--kf-text-primary)' }}
               >
                 <Upload className="h-3.5 w-3.5" />
-                <span>选择文件 (.json / .md / .csv)</span>
+                <span>选择文件</span>
                 <input
                   type="file"
                   accept=".json,.md,.txt,.csv"
@@ -330,22 +326,15 @@ export function PlanImportSheet() {
                 style={{ background: 'rgba(0, 122, 255, 0.11)', color: 'var(--kf-accent-blue)' }}
               >
                 <Sparkles className="h-3.5 w-3.5" />
-                <span>用网页 AI 免费生成我的计划</span>
+                <span>AI 生成计划</span>
               </motion.button>
             </div>
 
             <textarea
-              rows={6}
+              rows={5}
               value={rawText}
               onChange={(e) => setRawText(e.target.value)}
-              placeholder={[
-                '直接粘贴 JSON、AI 返回的 ```json``` 代码块、CSV，或极简 Markdown 大纲：',
-                '# 目标：浙江大学 计算机学院 | 起始日期：2026-12-24 | 考试日期：2027-12-20',
-                '- 科目1：数学一',
-                '- 科目2：408 计算机基础综合',
-                '## 基础期',
-                '- [408 计算机基础综合] 数据结构：线性表与树 | 王道408 | 12次 | 90分钟'
-              ].join('\n')}
+              placeholder="粘贴 JSON / Markdown / CSV"
               className="w-full resize-none rounded-[12px] p-3 font-mono text-[12px] outline-none"
               style={{ background: 'var(--kf-fill-control)', color: 'var(--kf-text-primary)' }}
             />
@@ -386,7 +375,7 @@ export function PlanImportSheet() {
                 onChange={(e) => setResetOnImport(e.target.checked)}
                 className="h-3.5 w-3.5 accent-[#007AFF]"
               />
-              <span>导入新计划时清空旧的勾选/搁置记录（推荐切换新目标时勾选）</span>
+              <span>清空旧进度</span>
             </label>
 
             <motion.button
@@ -402,7 +391,7 @@ export function PlanImportSheet() {
               className="w-full rounded-[12px] py-2.5 text-[14px] font-medium text-white disabled:opacity-40"
               style={{ background: 'var(--kf-accent-blue)' }}
             >
-              确认导入计划并同步至双端
+              确认导入
             </motion.button>
           </div>
         )}
@@ -412,7 +401,7 @@ export function PlanImportSheet() {
             <div className="kf-surface-card flex flex-col gap-2.5 p-4">
               <div className="flex items-center justify-between gap-2 text-[13px]">
                 <span className="truncate font-medium" style={{ color: 'var(--kf-text-primary)' }}>
-                  当前计划：{activeSyllabus.planName ?? activeSyllabus.profile.targetUniversity}
+                  {activeSyllabus.planName ?? activeSyllabus.profile.targetUniversity}
                 </span>
                 <span
                   className="kf-tabular shrink-0 whitespace-nowrap rounded-full px-2.5 py-0.5 text-[11px]"
@@ -424,12 +413,9 @@ export function PlanImportSheet() {
                   {syncStatus === 'syncing' ? '同步中…' : activeSyncLabel}
                 </span>
               </div>
-              <div className="text-[12px]" style={{ color: 'var(--kf-text-secondary)' }}>
-                全自动双端唤醒已内置：任一端导入计划、勾选任务、搁置重排、复习错题或开启专注后，将自动发出唤醒信号（sync-pulse），另一端 4 秒内自动静默拉取并刷新（ETag 304 零配额），无需手动点击同步。
-              </div>
               {lastSyncedAt && (
                 <div className="kf-tabular text-[11px]" style={{ color: 'var(--kf-text-tertiary)' }}>
-                  最近同步：{lastSyncedAt.replace('T', ' ').slice(0, 19)}
+                  {lastSyncedAt.replace('T', ' ').slice(0, 19)}
                 </div>
               )}
 
@@ -442,7 +428,7 @@ export function PlanImportSheet() {
                   style={{ background: 'var(--kf-accent-blue)' }}
                 >
                   <RefreshCw className="h-3.5 w-3.5" />
-                  <span>立即双端同步</span>
+                  <span>立即同步</span>
                 </motion.button>
                 <motion.button
                   type="button"
@@ -452,7 +438,7 @@ export function PlanImportSheet() {
                   style={{ background: 'var(--kf-fill-control)', color: 'var(--kf-text-primary)' }}
                 >
                   <Download className="h-3.5 w-3.5" />
-                  <span>导出分享 JSON</span>
+                  <span>导出 JSON</span>
                 </motion.button>
                 <motion.button
                   type="button"
@@ -462,7 +448,7 @@ export function PlanImportSheet() {
                   style={{ background: 'var(--kf-fill-control)', color: 'var(--kf-text-primary)' }}
                 >
                   <Smartphone className="h-3.5 w-3.5" />
-                  <span>复制手机配对码</span>
+                  <span>复制配对码</span>
                 </motion.button>
               </div>
             </div>
@@ -470,7 +456,7 @@ export function PlanImportSheet() {
             <div className="kf-surface-card flex flex-col gap-2 p-3.5">
               <div className="flex items-center justify-between text-[12px]">
                 <span className="font-medium" style={{ color: 'var(--kf-text-primary)' }}>
-                  粘贴配对码快速接入（兼容 KYANPAIR2 / KYANPAIR1）
+                  配对码
                 </span>
                 <Copy className="h-3.5 w-3.5" style={{ color: 'var(--kf-text-tertiary)' }} />
               </div>
@@ -478,7 +464,7 @@ export function PlanImportSheet() {
                 <input
                   value={pairCodeInput}
                   onChange={(e) => setPairCodeInput(e.target.value)}
-                  placeholder="粘贴从另一台设备复制的 KYANPAIR2:... 配对码"
+                  placeholder="KYANPAIR2:..."
                   className="min-w-0 flex-1 rounded-[9px] px-3 py-1.5 text-[12px] outline-none"
                   style={{ background: 'var(--kf-fill-control)', color: 'var(--kf-text-primary)' }}
                 />

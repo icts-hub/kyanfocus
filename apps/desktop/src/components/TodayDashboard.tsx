@@ -128,9 +128,7 @@ export function TodayDashboard({
             </div>
           </div>
           <p className="flex items-center gap-2 text-[13px]" style={{ color: 'var(--kf-text-secondary)' }}>
-            <span>
-              {formatChineseDate(dayPlan.date)} · {dayPlan.calendarTag || '自动排程托管'}
-            </span>
+            <span>{formatChineseDate(dayPlan.date)}</span>
             {!isViewingRealToday && (
               <button
                 type="button"
@@ -291,10 +289,7 @@ export function TodayDashboard({
           >
             <div className="flex min-w-0 flex-1 flex-col gap-0.5">
               <span className="font-medium">
-                检测到已搁置 {shelvedGap.idleDays} 天未学习（{shelvedGap.gapStartDate} ~ {shelvedGap.gapEndDate}）
-              </span>
-              <span className="truncate opacity-80">
-                不堆旧欠账、不记红标 — 可直接将这 {shelvedGap.idleDays} 天归档为搁置期，从今日零负担重排剩余全盘计划
+                已搁置 {shelvedGap.idleDays} 天（{shelvedGap.gapStartDate} ~ {shelvedGap.gapEndDate}）
               </span>
             </div>
             <div className="flex shrink-0 items-center gap-2">
@@ -306,7 +301,7 @@ export function TodayDashboard({
                 className="rounded-full px-3.5 py-1.5 text-[12px] font-medium text-white"
                 style={{ background: 'var(--kf-accent-blue)' }}
               >
-                从今日一键重排
+                从今日重排
               </motion.button>
               <button
                 type="button"
@@ -330,11 +325,8 @@ export function TodayDashboard({
           }}
         >
           <span className="truncate">
-            {dayPlan.todayMilestone
-              ? `今日行政必办：${dayPlan.todayMilestone.title}`
-              : autoPlanNotice}
+            {dayPlan.todayMilestone ? dayPlan.todayMilestone.title : autoPlanNotice}
           </span>
-          <span className="shrink-0 opacity-75">系统自动托管</span>
         </div>
       )}
 
@@ -403,18 +395,14 @@ export function TodayDashboard({
                   className="text-[22px] font-semibold tracking-[-0.02em]"
                   style={{ color: 'var(--kf-text-primary)' }}
                 >
-                  今天安心处理手头的事，考研计划已为你顺延重排
+                  已搁置至 {dayPlan.shelvedResumeDate}
                 </h2>
                 <p className="text-[13px]" style={{ color: 'var(--kf-text-secondary)' }}>
-                  搁置期间 0 任务、不计断签、不留红标。全部未学考纲章节均已保留，将于{' '}
-                  <span className="kf-tabular font-medium" style={{ color: 'var(--kf-accent-blue)' }}>
-                    {dayPlan.shelvedResumeDate}
-                  </span>
-                  （还剩{' '}
+                  剩余{' '}
                   <span className="kf-tabular font-medium">
                     {dayPlan.shelvedResumeDate ? Math.max(1, diffDays(dayPlan.date, dayPlan.shelvedResumeDate)) : 1}
                   </span>{' '}
-                  天）按剩余考期平滑重排启动。
+                  天恢复
                 </p>
               </div>
             </div>
@@ -546,16 +534,13 @@ export function TodayDashboard({
               <div className="flex items-center justify-between gap-3">
                 <div className="flex items-center gap-2 text-[12px]" style={{ color: 'var(--kf-text-tertiary)' }}>
                   <span className="kf-tabular">
-                    {dayStatus.passingLineMet
-                      ? '最小及格线已达标 · 三环点亮'
-                      : `最小及格线 ${passingCount}/3`}
+                    {dayStatus.passingLineMet ? '已达标' : `达标 ${passingCount}/3`}
                   </span>
                   <span>·</span>
                   <span className="kf-tabular">
-                    数学占比 {Math.round((mathGuard.ratio || 0.45) * 100)}%
+                    数学 {Math.round((mathGuard.ratio || 0.45) * 100)}%
                   </span>
-                  <span>·</span>
-                  <span>{diurnalLabel}</span>
+                  <span className="hidden">{diurnalLabel}</span>
                 </div>
 
                 {/* iOS 26 Toggle Switch for Exam-Week / Full-Lab De-load */}
@@ -593,16 +578,13 @@ export function TodayDashboard({
           <section className="flex flex-col gap-2">
             <div className="flex items-center justify-between px-1 text-[12px]" style={{ color: 'var(--kf-text-tertiary)' }}>
               <span className="font-medium">核心必做</span>
-              <div className="flex items-center gap-3">
-                <span>决定三环闭合</span>
-                <button
-                  type="button"
-                  onClick={() => openSheet('rollover')}
-                  className="hover:text-[var(--kf-text-primary)]"
-                >
-                  未完顺延
-                </button>
-              </div>
+              <button
+                type="button"
+                onClick={() => openSheet('rollover')}
+                className="hover:text-[var(--kf-text-primary)]"
+              >
+                未完顺延
+              </button>
             </div>
 
             <div className="kf-surface-card overflow-hidden py-1">
@@ -703,7 +685,7 @@ export function TodayDashboard({
             <div className="kf-surface-card flex flex-col justify-between gap-3 px-5 py-4">
               <div className="flex items-center justify-between text-[12px]">
                 <span className="font-medium" style={{ color: 'var(--kf-text-secondary)' }}>
-                  到期错题 · 艾宾浩斯队列
+                  到期错题
                 </span>
                 <span className="kf-tabular" style={{ color: 'var(--kf-text-tertiary)' }}>
                   {dueMistakes.filter((t) => t.status !== 'completed').length} 题待清
@@ -776,7 +758,7 @@ export function TodayDashboard({
             <div className="kf-surface-card flex flex-col justify-between gap-3 px-5 py-4">
               <div className="flex items-center justify-between text-[12px]">
                 <span className="font-medium" style={{ color: 'var(--kf-text-tertiary)' }}>
-                  弹性缓冲 · 顺延优先压缩
+                  弹性任务
                 </span>
                 <span className="kf-tabular" style={{ color: 'var(--kf-text-tertiary)' }}>
                   {flexTasks[0] ? `${flexTasks[0].recommendedSlot.split('-')[0]} · ${flexTasks[0].estimatedMinutes}m` : '已降载'}

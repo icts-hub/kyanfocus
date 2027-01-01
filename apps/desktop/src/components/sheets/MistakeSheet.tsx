@@ -57,7 +57,6 @@ export function MistakeSheet() {
     <BottomSheet
       open={open}
       title="速记错题"
-      subtitle="艾宾浩斯自动排期 · 1 / 3 / 7 / 15 / 30 天间隔"
       onClose={closeSheet}
     >
       <div className="flex flex-col gap-3.5">
@@ -105,7 +104,7 @@ export function MistakeSheet() {
             <input
               value={bookRef}
               onChange={(e) => setBookRef(e.target.value)}
-              placeholder="资料书名（如 张宇1000题 / 孙桓第9版）"
+              placeholder="资料书名"
               className="col-span-6 rounded-[10px] px-3 py-2 text-[13px] outline-none"
               style={{ background: 'var(--kf-fill-control)', color: 'var(--kf-text-primary)' }}
             />
@@ -129,7 +128,7 @@ export function MistakeSheet() {
             rows={2}
             value={coreInsight}
             onChange={(e) => setCoreInsight(e.target.value)}
-            placeholder="一句话核心思路备注（避免抄完整题干）…"
+            placeholder="核心思路"
             className="resize-none rounded-[10px] px-3 py-2 text-[13px] outline-none"
             style={{ background: 'var(--kf-fill-control)', color: 'var(--kf-text-primary)' }}
           />
@@ -159,7 +158,7 @@ export function MistakeSheet() {
         {/* Unified Monochrome 3-Tier Mastery Feedback */}
         <div className="flex flex-col gap-2">
           <span className="text-[12px]" style={{ color: 'var(--kf-text-secondary)' }}>
-            当前掌握度（决定首次复查间隔）
+            掌握度
           </span>
           <div className="grid grid-cols-3 gap-2">
             {(
@@ -203,7 +202,7 @@ export function MistakeSheet() {
           className="mt-1 w-full rounded-[12px] py-2.5 text-[14px] font-medium text-white"
           style={{ background: 'var(--kf-accent-blue)' }}
         >
-          归档至艾宾浩斯队列
+          保存错题
         </motion.button>
       </div>
     </BottomSheet>

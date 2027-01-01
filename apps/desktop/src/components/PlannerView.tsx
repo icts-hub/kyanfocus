@@ -47,10 +47,10 @@ export function PlannerView() {
             className="font-bold tracking-[-0.025em]"
             style={{ fontSize: 30, lineHeight: '36px', color: 'var(--kf-text-primary)' }}
           >
-            {schedule.totalStudyDays} 天自动规划
+            {schedule.totalStudyDays} 天规划
           </h1>
           <p className="mt-1 truncate text-[13px]" style={{ color: 'var(--kf-text-secondary)' }}>
-            当前方案：{planName} · 系统按日期全自动编排（支持导入任意院校/专业计划并双端同步）
+            {planName}
           </p>
         </div>
 
@@ -67,7 +67,7 @@ export function PlannerView() {
             }}
           >
             <FolderInput className="h-3.5 w-3.5" />
-            <span>导入 / 切换计划</span>
+            <span>导入计划</span>
           </motion.button>
           <motion.button
             type="button"
@@ -77,7 +77,7 @@ export function PlannerView() {
             className="rounded-full px-4 py-1.5 text-[12px] font-medium text-white"
             style={{ background: 'var(--kf-accent-blue)' }}
           >
-            回到今日自动托管
+            回到今日
           </motion.button>
           <motion.button
             type="button"
@@ -90,7 +90,7 @@ export function PlannerView() {
               color: 'var(--kf-text-secondary)'
             }}
           >
-            搁置 / 择日重排
+            搁置重排
           </motion.button>
         </div>
       </header>
@@ -180,7 +180,7 @@ export function PlannerView() {
                 </div>
                 <div className="mt-1 truncate text-[12px]" style={{ color: 'var(--kf-text-secondary)' }}>
                   {isShelved
-                    ? `已搁置休战 · 0 任务、无红标（将于 ${day.shelvedResumeDate ?? '恢复日'} 自动接续重排）`
+                    ? `搁置至 ${day.shelvedResumeDate ?? '恢复日'}`
                     : core.map((c) => c.title).join('  ·  ')}
                 </div>
               </div>

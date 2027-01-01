@@ -95,14 +95,9 @@ fun SupervisionSettingsScreen(
         item {
             Column {
                 Text(
-                    text = "监督与设置",
+                    text = "设置",
                     style = MaterialTheme.typography.headlineLarge,
                     color = colors.textPrimary
-                )
-                Text(
-                    text = "无障碍硬锁 · 电脑触发手机 1 秒联动锁机 · GitHub Releases 原生 APK OTA",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = colors.textSecondary
                 )
             }
         }
@@ -111,25 +106,25 @@ fun SupervisionSettingsScreen(
         item {
             KyanGroupedCard(padding = PaddingValues(vertical = 6.dp)) {
                 PermissionRow(
-                    title = "无障碍服务（切出摸鱼自动拉回锁屏）",
+                    title = "无障碍服务",
                     granted = audit.accessibilityEnabled,
                     onClick = { UsageStatsHelper.openAccessibilitySettings(context) }
                 )
                 KyanHairline(Modifier.padding(horizontal = 16.dp))
                 PermissionRow(
-                    title = "应用使用情况访问（UsageStatsManager）",
+                    title = "使用情况访问",
                     granted = audit.usageStatsGranted,
                     onClick = { UsageStatsHelper.openUsageAccessSettings(context) }
                 )
                 KyanHairline(Modifier.padding(horizontal = 16.dp))
                 PermissionRow(
-                    title = "全局悬浮窗权限（SYSTEM_ALERT_WINDOW）",
+                    title = "悬浮窗权限",
                     granted = audit.overlayGranted,
                     onClick = { UsageStatsHelper.openOverlaySettings(context) }
                 )
                 KyanHairline(Modifier.padding(horizontal = 16.dp))
                 PermissionRow(
-                    title = "允许安装新版 APK（原生 OTA 覆盖升级）",
+                    title = "允许安装应用",
                     granted = audit.installPackagesGranted,
                     onClick = { UsageStatsHelper.openInstallUnknownAppsSettings(context) }
                 )
@@ -147,19 +142,19 @@ fun SupervisionSettingsScreen(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "手动选择锁屏白名单 App（网课/背词放行）",
+                            text = "锁屏白名单 App",
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Medium,
                             color = colors.textPrimary
                         )
                         Text(
-                            text = "当前已放行 ${allowedLockPkgs.size} 个应用，点击可按本机已装 App 自由勾选",
+                            text = "已放行 ${allowedLockPkgs.size} 个",
                             fontSize = 11.sp,
                             color = colors.textTertiary
                         )
                     }
                     Text(
-                        text = "去勾选 ›",
+                        text = "选择 ›",
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Medium,
                         color = colors.accentBlue,
@@ -217,7 +212,7 @@ fun SupervisionSettingsScreen(
         item {
             KyanGroupedCard(padding = PaddingValues(16.dp)) {
                 Text(
-                    text = "外观主题（与 PC 端 design-tokens.json 100% 同源）",
+                    text = "外观",
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Medium,
                     color = colors.textPrimary
@@ -273,7 +268,7 @@ fun SupervisionSettingsScreen(
                 OutlinedTextField(
                     value = pairingCodeInput,
                     onValueChange = { pairingCodeInput = it },
-                    label = { Text("粘贴电脑端配对码 (KYANPAIR2:...) 一键接入") },
+                    label = { Text("配对码 (KYANPAIR2:...)") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -283,7 +278,7 @@ fun SupervisionSettingsScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     KyanSpringPillButton(
-                        text = "应用配对码并拉取计划",
+                        text = "配对",
                         primary = true,
                         onClick = {
                             val decoded = PlanImporter.decodePairingCode(pairingCodeInput)
@@ -351,16 +346,10 @@ fun SupervisionSettingsScreen(
         item {
             KyanGroupedCard(padding = PaddingValues(16.dp)) {
                 Text(
-                    text = "GitHub 私有数据仓同步（推荐 · ¥0 永不休眠）",
+                    text = "GitHub 同步",
                     fontSize = 14.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = colors.textPrimary
-                )
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    text = "全自动双端同步：任一端修改任务、计划或开专注后，自动写入唤醒信号（sync-pulse），另一端 4 秒内自动静默同步并刷新小组件/锁屏，全程无需手动点击。",
-                    fontSize = 11.sp,
-                    color = colors.textTertiary
                 )
                 Spacer(Modifier.height(10.dp))
                 Row(
@@ -370,7 +359,7 @@ fun SupervisionSettingsScreen(
                     OutlinedTextField(
                         value = ghRepo,
                         onValueChange = { ghRepo = it },
-                        label = { Text("私有数据仓 (owner/repo)") },
+                        label = { Text("仓库 (owner/repo)") },
                         singleLine = true,
                         modifier = Modifier.weight(1.7f)
                     )
@@ -386,7 +375,7 @@ fun SupervisionSettingsScreen(
                 OutlinedTextField(
                     value = ghToken,
                     onValueChange = { ghToken = it },
-                    label = { Text("Fine-grained PAT (github_pat_...)") },
+                    label = { Text("GitHub Token") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -394,7 +383,7 @@ fun SupervisionSettingsScreen(
                 OutlinedTextField(
                     value = webAiUrl,
                     onValueChange = { webAiUrl = it },
-                    label = { Text("网页旗舰 AI 网址（Gemini / ChatGPT / DeepSeek）") },
+                    label = { Text("网页 AI 网址") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -402,13 +391,13 @@ fun SupervisionSettingsScreen(
                 OutlinedTextField(
                     value = mirrorPrefix,
                     onValueChange = { mirrorPrefix = it },
-                    label = { Text("OTA / 静态计划弱网镜像前缀（可选，留空直连）") },
+                    label = { Text("更新镜像前缀") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
                 Spacer(Modifier.height(12.dp))
                 KyanSpringPillButton(
-                    text = "保存并校验 GitHub 同步通道",
+                    text = "保存",
                     primary = true,
                     onClick = {
                         val updated = settings.copy(
@@ -449,7 +438,7 @@ fun SupervisionSettingsScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "备选通道：Supabase Realtime（可选）",
+                        text = "Supabase",
                         fontSize = 12.sp,
                         color = colors.textSecondary
                     )
@@ -515,13 +504,13 @@ fun SupervisionSettingsScreen(
                 ) {
                     Column {
                         Text(
-                            text = "Android 原生 APK OTA 更新",
+                            text = "软件更新",
                             fontSize = 14.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = colors.textPrimary
                         )
                         Text(
-                            text = "当前 v${BuildConfig.VERSION_NAME} (code ${BuildConfig.VERSION_CODE}) · SHA-256 强校验",
+                            text = "v${BuildConfig.VERSION_NAME}",
                             fontSize = 12.sp,
                             color = colors.textTertiary
                         )

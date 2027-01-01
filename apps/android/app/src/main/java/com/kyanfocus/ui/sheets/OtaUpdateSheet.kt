@@ -102,13 +102,13 @@ fun OtaUpdateSheet(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Text(
-                text = "软件更新 · Android APK OTA",
+                text = "软件更新",
                 fontSize = 18.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = colors.textPrimary
             )
             Text(
-                text = "当前版本 v${BuildConfig.VERSION_NAME} (code ${BuildConfig.VERSION_CODE}) · 下载后强制校验 SHA-256",
+                text = "v${BuildConfig.VERSION_NAME}",
                 fontSize = 12.sp,
                 color = colors.textTertiary
             )

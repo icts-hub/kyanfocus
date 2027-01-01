@@ -99,14 +99,9 @@ fun MistakesAiScreen(
         item {
             Column {
                 Text(
-                    text = "错题与网页 AI",
+                    text = "错题与 AI",
                     style = MaterialTheme.typography.headlineLarge,
                     color = colors.textPrimary
-                )
-                Text(
-                    text = "拍照或系统分享题目 → 0 成本桥接网页旗舰 AI → 一键入库艾宾浩斯队列",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = colors.textSecondary
                 )
             }
         }
@@ -115,21 +110,19 @@ fun MistakesAiScreen(
         item {
             KyanGroupedCard(padding = PaddingValues(16.dp)) {
                 Text(
-                    text = "拍照 / 分享答疑桥接（¥0 API 成本）",
+                    text = "拍照答疑",
                     fontSize = 14.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = colors.textPrimary
                 )
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    text = if (pendingPhotoUri != null) {
-                        "已载入题目照片，选择场景后自动复制提示词并唤起 ${settings.webAiUrl}"
-                    } else {
-                        "拍摄题目或从相册/微信直接系统分享到 KyanFocus"
-                    },
-                    fontSize = 12.sp,
-                    color = if (pendingPhotoUri != null) colors.accentBlue else colors.textSecondary
-                )
+                if (pendingPhotoUri != null) {
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = "已载入图片",
+                        fontSize = 12.sp,
+                        color = colors.accentBlue
+                    )
+                }
 
                 Spacer(Modifier.height(12.dp))
 
@@ -237,7 +230,7 @@ fun MistakesAiScreen(
         item {
             KyanGroupedCard(padding = PaddingValues(16.dp)) {
                 Text(
-                    text = "听懂后一键沉淀错题（Anki-Lite）",
+                    text = "收录错题",
                     fontSize = 14.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = colors.textPrimary
@@ -246,7 +239,7 @@ fun MistakesAiScreen(
                 OutlinedTextField(
                     value = bookRef,
                     onValueChange = { bookRef = it },
-                    placeholder = { Text("书名 / 页码 / 题号，如：1000题 P45 #12", fontSize = 13.sp) },
+                    placeholder = { Text("书名 / 页码 / 题号", fontSize = 13.sp) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -254,13 +247,13 @@ fun MistakesAiScreen(
                 OutlinedTextField(
                     value = coreInsight,
                     onValueChange = { coreInsight = it },
-                    placeholder = { Text("一句核心突破思路（复查时一眼唤醒记忆）", fontSize = 13.sp) },
+                    placeholder = { Text("核心思路", fontSize = 13.sp) },
                     minLines = 2,
                     modifier = Modifier.fillMaxWidth()
                 )
                 Spacer(Modifier.height(10.dp))
                 KyanSpringPillButton(
-                    text = "收入 ${selectedScenario.subject.displayName} 艾宾浩斯队列",
+                    text = "保存错题",
                     primary = true,
                     onClick = {
                         repository.addMistake(
@@ -285,7 +278,7 @@ fun MistakesAiScreen(
         // 3. Ebbinghaus Flashcard Review Deck
         item {
             Text(
-                text = "全部错题队列（共 ${mistakes.size} 题 · 单手三档评分）",
+                text = "错题 · ${mistakes.size}",
                 fontSize = 12.sp,
                 color = colors.textTertiary,
                 modifier = Modifier.padding(horizontal = 4.dp)

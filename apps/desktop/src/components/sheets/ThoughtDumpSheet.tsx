@@ -19,7 +19,6 @@ export function ThoughtDumpSheet() {
     <BottomSheet
       open={activeSheet === 'thought'}
       title="杂念暂存箱"
-      subtitle="专注时记下即静音隐藏 · 休息倒计时自动轻推提醒"
       onClose={closeSheet}
     >
       <div className="flex flex-col gap-3.5">
@@ -28,7 +27,7 @@ export function ThoughtDumpSheet() {
             value={input}
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={(e) => e.key === 'Enter' && handleAdd()}
-            placeholder="记一件突发杂事… 如：18点前取菜鸟快递"
+            placeholder="记一条待办…"
             className="flex-1 rounded-[12px] px-3.5 py-2.5 text-[13px] outline-none"
             style={{
               background: 'var(--kf-bg-card)',
