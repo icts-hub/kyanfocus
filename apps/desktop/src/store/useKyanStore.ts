@@ -53,6 +53,7 @@ import {
   copyTextToClipboardBridge,
   openWebAiUrlBridge,
   resumeFromLockNative,
+  sendWindowsNotificationNative,
   startFocusGuard,
   stopFocusGuard,
   triggerGuardSimulationNative,
@@ -543,7 +544,7 @@ export const useKyanStore = create<KyanStoreState>()(
     (set, get) => ({
       activeTab: 'today',
       todaySubTab: 'tasks',
-      themeMode: 'light',
+      themeMode: 'system',
       selectedDate: getRealTodayIso(),
       lastAutoHealedDate: null,
       autoPlanNotice: null,
@@ -1411,6 +1412,12 @@ export const useKyanStore = create<KyanStoreState>()(
             ? `已记录中断（+${earnedMinutes}m）`
             : `本轮专注完成（+${earnedMinutes}m），进入 5 分钟休息`
         );
+        if (!interrupted) {
+          void sendWindowsNotificationNative(
+            'KyanFocus · 本轮专注已完成',
+            `已完成「${record.taskTitle}」（+${earnedMinutes} 分钟），进入 5 分钟休息时间。`
+          );
+        }
       },
 
       toggleIslandWarningPreview: () => {

@@ -1,10 +1,16 @@
 import { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
-import { Shield, Scissors, Download, RotateCcw, ChevronDown, ChevronRight } from 'lucide-react';
+import { Shield, Scissors, Download, RotateCcw, ChevronDown, ChevronRight, Monitor, Bell } from 'lucide-react';
 import { useKyanStore, type ThemeMode } from '../../store/useKyanStore';
 import { isGitHubSyncConfigured, testGitHubSyncConnection } from '../../lib/githubSync';
 import { testSupabaseConnection } from '../../lib/supabase';
-import { restoreHostsGuardNative } from '../../lib/tauriBridge';
+import {
+  getAutostartStatusNative,
+  restoreHostsGuardNative,
+  sendWindowsNotificationNative,
+  setAutostartEnabledNative,
+  toggleWindowFullscreenNative
+} from '../../lib/tauriBridge';
 import { WEB_AI_TARGETS } from '../../lib/aiPrompts';
 import { APP_CURRENT_VERSION } from '../../lib/otaUpdater';
 import { BottomSheet } from './BottomSheet';
@@ -50,6 +56,8 @@ export function SettingsSheet() {
   const [studyKeywordsText, setStudyKeywordsText] = useState((guardConfig.studyKeywords ?? []).join(', '));
   const [keywordsText, setKeywordsText] = useState(guardConfig.distractionKeywords.join(', '));
   const [testing, setTesting] = useState(false);
+  const [autostartEnabled, setAutostartEnabled] = useState(false);
+  const [autostartMsg, setAutostartMsg] = useState('');
 
   // Keep form synced whenever Settings opens (prevents stale state after KYANPAIR2 pairing!)
   useEffect(() => {
@@ -66,7 +74,22 @@ export function SettingsSheet() {
     setWhitelistText(guardConfig.whitelistProcesses.join(', '));
     setStudyKeywordsText((guardConfig.studyKeywords ?? []).join(', '));
     setKeywordsText(guardConfig.distractionKeywords.join(', '));
+    void getAutostartStatusNative().then((st) => {
+      setAutostartEnabled(st.enabled);
+      setAutostartMsg(st.message);
+    });
   }, [activeSheet, githubSyncConfig, supabaseConfig, webAiUrl, otaMirrorPrefix, guardConfig]);
+
+  const handleToggleAutostart = async (nextVal: boolean) => {
+    const res = await setAutostartEnabledNative(nextVal);
+    if (res.ok && res.status) {
+      setAutostartEnabled(res.status.enabled);
+      setAutostartMsg(res.status.message);
+      showToast(res.status.message);
+    } else {
+      showToast(res.error ?? '仅 Windows 11 安装版支持设置系统开机自启');
+    }
+  };
 
   const parseCsv = (raw: string) =>
     raw
@@ -171,7 +194,7 @@ export function SettingsSheet() {
                   [
                     ['light', '浅色'],
                     ['dark', '深色 OLED'],
-                    ['system', '跟随系统']
+                    ['system', '跟随 Win11']
                   ] as Array<[ThemeMode, string]>
                 ).map(([m, label]) => (
                   <button
@@ -188,6 +211,55 @@ export function SettingsSheet() {
                     {label}
                   </button>
                 ))}
+              </div>
+            </div>
+
+            {/* Windows 11 Deep Native Integration Card */}
+            <div className="kf-surface-card flex flex-col gap-2.5 p-3.5">
+              <div className="flex items-center justify-between text-[12px]">
+                <span className="flex items-center gap-1.5 font-medium" style={{ color: 'var(--kf-text-primary)' }}>
+                  <Monitor className="h-3.5 w-3.5" style={{ color: 'var(--kf-accent-blue)' }} />
+                  <span>Windows 11 开机自启（原生注册表启动项）</span>
+                </span>
+                <input
+                  type="checkbox"
+                  checked={autostartEnabled}
+                  onChange={(e) => void handleToggleAutostart(e.target.checked)}
+                  className="h-4 w-4 accent-[#007AFF]"
+                />
+              </div>
+              {autostartMsg && (
+                <div className="text-[11px]" style={{ color: 'var(--kf-text-tertiary)' }}>
+                  {autostartMsg}
+                </div>
+              )}
+              <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    closeSheet();
+                    void toggleWindowFullscreenNative();
+                  }}
+                  className="rounded-full px-3 py-1 text-[11px]"
+                  style={{ background: 'var(--kf-fill-control)', color: 'var(--kf-text-primary)' }}
+                >
+                  切换全屏 (F11)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    void sendWindowsNotificationNative(
+                      'KyanFocus · Windows 11 系统通知已就绪',
+                      '任务栏进度条、原生 Mica 材质、F11 全屏与桌面悬浮灵动岛已深度适配。'
+                    );
+                    showToast('已推送 Windows 11 原生系统通知');
+                  }}
+                  className="flex items-center gap-1 rounded-full px-3 py-1 text-[11px]"
+                  style={{ background: 'var(--kf-fill-control)', color: 'var(--kf-text-secondary)' }}
+                >
+                  <Bell className="h-3 w-3" />
+                  <span>测试系统通知</span>
+                </button>
               </div>
             </div>
 

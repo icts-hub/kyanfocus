@@ -1,18 +1,31 @@
-import { useEffect, useMemo } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useKyanStore, computeDashboardMetrics } from './store/useKyanStore';
 import { isGitHubSyncConfigured } from './lib/githubSync';
 import { subscribePlanProfileRealtime } from './lib/supabase';
 import {
+  getWindowStateNative,
   isTauriRuntime,
   listenAltF4BlockedEvent,
   listenGuardStateEvent,
   listenPromptRelayEvent,
   listenSnipTriggerEvent,
   listenSpotlightEvent,
-  setNativeVibrancy
+  listenToggleMiniEvent,
+  listenWindowStateEvent,
+  sendWindowsNotificationNative,
+  setNativeVibrancy,
+  setTaskbarFocusProgressNative,
+  setWindowFullscreenNative,
+  setWindowMiniModeNative,
+  toggleWindowFullscreenNative,
+  toggleWindowMaximizeNative,
+  updateTrayTooltipNative,
+  type WindowStateSnapshot
 } from './lib/tauriBridge';
 import { Sidebar } from './components/Sidebar';
+import { WindowTitleBar } from './components/WindowTitleBar';
+import { MiniFloatingPill } from './components/MiniFloatingPill';
 import { TodayDashboard } from './components/TodayDashboard';
 import { PlannerView } from './components/PlannerView';
 import { MistakesView } from './components/MistakesView';
@@ -62,11 +75,63 @@ export function App() {
     applyRemotePlanProfile,
     showToast,
     spotlightOpen,
-    toastMessage
+    toastMessage,
+    getSubjectNames
   } = store;
+
+  const [winState, setWinState] = useState<WindowStateSnapshot>({
+    isMaximized: false,
+    isFullscreen: false,
+    isAlwaysOnTop: false
+  });
+  const [miniMode, setMiniMode] = useState(false);
+  const [osDark, setOsDark] = useState(() =>
+    typeof window !== 'undefined' && window.matchMedia('(prefers-color-scheme: dark)').matches
+  );
+  const prevWarnStageRef = useRef(guardSnapshot.stage);
+
+  const handleToggleMaximize = useCallback(async () => {
+    const next = await toggleWindowMaximizeNative();
+    setWinState(next);
+  }, []);
+
+  const handleToggleFullscreen = useCallback(async () => {
+    const next = await toggleWindowFullscreenNative();
+    setWinState(next);
+  }, []);
+
+  const handleToggleMiniMode = useCallback(
+    async (explicit?: boolean) => {
+      const target = typeof explicit === 'boolean' ? explicit : !miniMode;
+      const next = await setWindowMiniModeNative(target);
+      setMiniMode(target);
+      setWinState(next);
+    },
+    [miniMode]
+  );
 
   const diurnal = useMemo(() => getDiurnalBucket(), []);
   const { dayPlan, dayStatus, lag, shelvedGap, mathGuard } = computeDashboardMetrics(store);
+
+  // Listen to real-time Windows 11 OS Dark/Light Theme changes + Browser Fullscreen changes
+  useEffect(() => {
+    const mq = window.matchMedia('(prefers-color-scheme: dark)');
+    const onMqChange = (e: MediaQueryListEvent) => setOsDark(e.matches);
+    mq.addEventListener('change', onMqChange);
+
+    const onFsChange = () => {
+      if (!isTauriRuntime()) {
+        setWinState((prev) => ({ ...prev, isFullscreen: Boolean(document.fullscreenElement) }));
+      }
+    };
+    document.addEventListener('fullscreenchange', onFsChange);
+    void getWindowStateNative().then(setWinState);
+
+    return () => {
+      mq.removeEventListener('change', onMqChange);
+      document.removeEventListener('fullscreenchange', onFsChange);
+    };
+  }, []);
 
   // Automatic real-date anchoring on startup + silent midnight rollover + silent OTA check
   useEffect(() => {
@@ -138,14 +203,53 @@ export function App() {
     applyRemotePlanProfile
   ]);
 
-  // Sync HTML data-theme & diurnal attributes + Windows 11 native Mica/Acrylic vibrancy
+  // Sync HTML data-theme & diurnal attributes + Windows 11 native DWM Mica/Dark Mode/Corners
   useEffect(() => {
-    const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
-    const resolvedDark = themeMode === 'dark' || (themeMode === 'system' && prefersDark);
+    const resolvedDark = themeMode === 'dark' || (themeMode === 'system' && osDark);
     document.documentElement.setAttribute('data-theme', resolvedDark ? 'dark' : 'light');
     document.documentElement.setAttribute('data-diurnal', diurnal.key);
     void setNativeVibrancy(resolvedDark);
-  }, [themeMode, diurnal.key]);
+  }, [themeMode, osDark, diurnal.key]);
+
+  // Sync Windows 11 Taskbar Progress Bar (ITaskbarList3) + System Tray Live Countdown Tooltip
+  useEffect(() => {
+    if (!isTauriRuntime()) return;
+    if (guardSnapshot.stage === 'locked_30s') {
+      void setTaskbarFocusProgressNative('error', 100, 100);
+      void updateTrayTooltipNative('KyanFocus · 专注限额已触发');
+      return;
+    }
+    if (activeFocus) {
+      const rem = Math.max(0, activeFocus.plannedSeconds - activeFocus.elapsedSeconds);
+      const mm = String(Math.floor(rem / 60)).padStart(2, '0');
+      const ss = String(rem % 60).padStart(2, '0');
+      const state =
+        guardSnapshot.stage === 'warning_15s' || activeFocus.paused ? 'paused' : 'normal';
+      void setTaskbarFocusProgressNative(state, activeFocus.elapsedSeconds, activeFocus.plannedSeconds);
+      if (activeFocus.elapsedSeconds === 0 || activeFocus.elapsedSeconds % 5 === 0 || activeFocus.paused) {
+        const subj = getSubjectNames()[activeFocus.subject];
+        void updateTrayTooltipNative(
+          `KyanFocus · ${subj} ${activeFocus.paused ? '(已暂停) ' : ''}剩余 ${mm}:${ss}`
+        );
+      }
+      return;
+    }
+    void setTaskbarFocusProgressNative('none', 0, 100);
+    void updateTrayTooltipNative('KyanFocus · Windows 11 考研专注监督');
+  }, [activeFocus, guardSnapshot.stage, getSubjectNames]);
+
+  // Native Windows 11 Toast Notification when 15s warning triggers while KyanFocus is hidden/backgrounded
+  useEffect(() => {
+    if (prevWarnStageRef.current !== 'warning_15s' && guardSnapshot.stage === 'warning_15s') {
+      if (document.hidden && isTauriRuntime()) {
+        void sendWindowsNotificationNative(
+          'KyanFocus · 15 秒后开启专注锁',
+          `检测到窗口「${guardSnapshot.offenderTitle || guardSnapshot.offenderProcess || '非学习窗口'}」· 若在看网课可点击灵动岛「这是网课，放行」`
+        );
+      }
+    }
+    prevWarnStageRef.current = guardSnapshot.stage;
+  }, [guardSnapshot.stage, guardSnapshot.offenderTitle, guardSnapshot.offenderProcess]);
 
   // 1 Hz timer tick for active focus or break countdown
   useEffect(() => {
@@ -162,11 +266,20 @@ export function App() {
     return () => window.clearInterval(id);
   }, [guardSnapshot.stage, tickGuardSecond]);
 
-  // Global keyboard shortcuts (Alt+Space Spotlight, Alt+A Snip AI Bridge, Alt+V Prompt Relay)
+  // Global keyboard shortcuts (F11 Fullscreen, Alt+M Mini Island, Alt+Space Spotlight, Alt+A Snip, Alt+V Relay)
   // + Native Tauri v2 event bridge listeners
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if ((e.altKey && e.code === 'Space') || ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k')) {
+      if (e.key === 'F11') {
+        e.preventDefault();
+        void handleToggleFullscreen();
+      } else if (e.key === 'Escape' && winState.isFullscreen && guardSnapshot.stage !== 'locked_30s') {
+        e.preventDefault();
+        void setWindowFullscreenNative(false).then(setWinState);
+      } else if (e.altKey && e.code === 'KeyM') {
+        e.preventDefault();
+        void handleToggleMiniMode();
+      } else if ((e.altKey && e.code === 'Space') || ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k')) {
         e.preventDefault();
         setSpotlightOpen(!spotlightOpen);
       } else if (e.altKey && e.code === 'KeyA') {
@@ -185,8 +298,10 @@ export function App() {
       listenSnipTriggerEvent(() => void openSnipCapture()),
       listenPromptRelayEvent(() => void switchAiRelayToPrompt()),
       listenGuardStateEvent((snap) => syncGuardSnapshotFromNative(snap)),
+      listenWindowStateEvent((st) => setWinState(st)),
+      listenToggleMiniEvent(() => void handleToggleMiniMode()),
       listenAltF4BlockedEvent(() =>
-        showToast('专注锁已拦截 Alt+F4：请点击「回到学习」或等待 30 秒冷静期填写放弃理由')
+        showToast('专注锁已拦截 Alt+F4：请点击「回到学习」或「这是网课，立即放行」')
       )
     ]).then((fns) => {
       unlisteners.push(...fns);
@@ -197,6 +312,10 @@ export function App() {
       for (const fn of unlisteners) fn();
     };
   }, [
+    handleToggleFullscreen,
+    handleToggleMiniMode,
+    winState.isFullscreen,
+    guardSnapshot.stage,
     setSpotlightOpen,
     spotlightOpen,
     openSnipCapture,
@@ -213,8 +332,24 @@ export function App() {
     (t) => t.tier === 'ebbinghaus' && t.status !== 'completed'
   ).length;
 
+  if (miniMode && guardSnapshot.stage !== 'locked_30s') {
+    return (
+      <div className="h-full w-full overflow-hidden">
+        <MiniFloatingPill onExitMiniMode={() => void handleToggleMiniMode(false)} />
+      </div>
+    );
+  }
+
   return (
     <div className="relative flex h-full w-full overflow-hidden">
+      {/* Native Windows 11 Top-Right Caption Controls (Mini, Fullscreen F11, Min, Max/Restore, Tray Close) + Drag Strip */}
+      <WindowTitleBar
+        winState={winState}
+        onToggleMaximize={() => void handleToggleMaximize()}
+        onToggleFullscreen={() => void handleToggleFullscreen()}
+        onEnterMiniMode={() => void handleToggleMiniMode(true)}
+      />
+
       {/* Persistent Top-Center Dynamic Island 2.0 (Timer, SMTC, 15s Amber Warning, 2-Step AI Relay) */}
       <DynamicIsland />
 

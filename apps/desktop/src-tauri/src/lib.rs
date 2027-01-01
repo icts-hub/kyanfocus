@@ -3,18 +3,27 @@ mod hosts_guard;
 mod monitor;
 mod smtc;
 mod updater;
+mod win11_native;
 
 use ai_bridge::ScreenCapturePayload;
 use hosts_guard::HostsGuardResult;
 use monitor::{ForegroundWindowInfo, GuardConfig, GuardSnapshot, GuardState};
 use smtc::SmtcStatus;
+use std::sync::atomic::{AtomicBool, Ordering};
 use tauri::{
     menu::{Menu, MenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
-    AppHandle, Emitter, Manager, State, WebviewWindow, WindowEvent,
+    AppHandle, Emitter, LogicalSize, Manager, PhysicalPosition, Position, Size, State,
+    WebviewWindow, WindowEvent,
 };
 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
 use updater::SafeRestartReport;
+use win11_native::{AutostartStatus, WindowStateSnapshot};
+
+#[derive(Default)]
+struct WindowModeState {
+    always_on_top: AtomicBool,
+}
 
 #[tauri::command]
 fn get_smtc_status() -> SmtcStatus {
@@ -28,30 +37,152 @@ fn smtc_media_action(action: String) -> Result<bool, String> {
 
 #[tauri::command]
 fn set_window_vibrancy_mode(window: WebviewWindow, dark: bool) -> Result<(), String> {
-    #[cfg(target_os = "windows")]
-    {
-        use window_vibrancy::{apply_acrylic, apply_mica};
-        if apply_mica(&window, Some(dark)).is_err() {
-            let tint = if dark {
-                Some((11, 11, 13, 210))
-            } else {
-                Some((245, 245, 247, 210))
-            };
-            let _ = apply_acrylic(&window, tint);
-        }
-    }
-    #[cfg(not(target_os = "windows"))]
-    {
-        let _ = (window, dark);
-    }
+    win11_native::apply_win11_surface(&window, dark);
     Ok(())
 }
 
 #[tauri::command]
-fn set_window_topmost(window: WebviewWindow, topmost: bool) -> Result<(), String> {
+fn set_window_topmost(
+    window: WebviewWindow,
+    mode: State<'_, WindowModeState>,
+    topmost: bool,
+) -> Result<(), String> {
     window
         .set_always_on_top(topmost)
-        .map_err(|e| e.to_string())
+        .map_err(|e| e.to_string())?;
+    mode.always_on_top.store(topmost, Ordering::Relaxed);
+    Ok(())
+}
+
+fn build_window_state(window: &WebviewWindow, mode: Option<&WindowModeState>) -> WindowStateSnapshot {
+    WindowStateSnapshot {
+        is_maximized: window.is_maximized().unwrap_or(false),
+        is_fullscreen: window.is_fullscreen().unwrap_or(false),
+        is_always_on_top: mode
+            .map(|m| m.always_on_top.load(Ordering::Relaxed))
+            .unwrap_or(false),
+    }
+}
+
+#[tauri::command]
+fn get_window_state(
+    window: WebviewWindow,
+    mode: State<'_, WindowModeState>,
+) -> WindowStateSnapshot {
+    build_window_state(&window, Some(&mode))
+}
+
+#[tauri::command]
+fn toggle_window_maximize(
+    window: WebviewWindow,
+    mode: State<'_, WindowModeState>,
+) -> Result<WindowStateSnapshot, String> {
+    if window.is_fullscreen().unwrap_or(false) {
+        let _ = window.set_fullscreen(false);
+    }
+    if window.is_maximized().unwrap_or(false) {
+        window.unmaximize().map_err(|e| e.to_string())?;
+    } else {
+        window.maximize().map_err(|e| e.to_string())?;
+    }
+    win11_native::sync_win11_corners(&window);
+    Ok(build_window_state(&window, Some(&mode)))
+}
+
+#[tauri::command]
+fn toggle_window_fullscreen(
+    window: WebviewWindow,
+    mode: State<'_, WindowModeState>,
+) -> Result<WindowStateSnapshot, String> {
+    let currently_fs = window.is_fullscreen().unwrap_or(false);
+    if !currently_fs && window.is_maximized().unwrap_or(false) {
+        let _ = window.unmaximize();
+    }
+    window
+        .set_fullscreen(!currently_fs)
+        .map_err(|e| e.to_string())?;
+    win11_native::sync_win11_corners(&window);
+    Ok(build_window_state(&window, Some(&mode)))
+}
+
+#[tauri::command]
+fn set_window_fullscreen(
+    window: WebviewWindow,
+    mode: State<'_, WindowModeState>,
+    fullscreen: bool,
+) -> Result<WindowStateSnapshot, String> {
+    if fullscreen && window.is_maximized().unwrap_or(false) {
+        let _ = window.unmaximize();
+    }
+    window
+        .set_fullscreen(fullscreen)
+        .map_err(|e| e.to_string())?;
+    win11_native::sync_win11_corners(&window);
+    Ok(build_window_state(&window, Some(&mode)))
+}
+
+#[tauri::command]
+fn set_window_mini_mode(
+    window: WebviewWindow,
+    mode: State<'_, WindowModeState>,
+    mini: bool,
+) -> Result<WindowStateSnapshot, String> {
+    if mini {
+        let _ = window.set_fullscreen(false);
+        let _ = window.unmaximize();
+        let _ = window.set_min_size(Some(Size::Logical(LogicalSize::new(340.0, 56.0))));
+        let _ = window.set_size(Size::Logical(LogicalSize::new(456.0, 68.0)));
+        let _ = window.set_always_on_top(true);
+        mode.always_on_top.store(true, Ordering::Relaxed);
+        if let Ok(Some(mon)) = window.current_monitor() {
+            let mon_size = mon.size();
+            let scale = mon.scale_factor();
+            let w_px = (456.0 * scale) as i32;
+            let x = ((mon_size.width as i32) - w_px) / 2;
+            let y = (16.0 * scale) as i32;
+            let _ = window.set_position(Position::Physical(PhysicalPosition::new(x.max(0), y)));
+        }
+    } else {
+        let _ = window.set_always_on_top(false);
+        mode.always_on_top.store(false, Ordering::Relaxed);
+        let _ = window.set_min_size(Some(Size::Logical(LogicalSize::new(1020.0, 680.0))));
+        let _ = window.set_size(Size::Logical(LogicalSize::new(1240.0, 800.0)));
+        let _ = window.center();
+    }
+    win11_native::sync_win11_corners(&window);
+    Ok(build_window_state(&window, Some(&mode)))
+}
+
+#[tauri::command]
+fn set_taskbar_focus_progress(
+    window: WebviewWindow,
+    state: String,
+    completed: u64,
+    total: u64,
+) {
+    win11_native::set_taskbar_progress(&window, &state, completed, total);
+}
+
+#[tauri::command]
+fn update_tray_tooltip(app: AppHandle, tooltip: String) {
+    if let Some(tray) = app.tray_by_id("kyanfocus-tray") {
+        let _ = tray.set_tooltip(Some(tooltip));
+    }
+}
+
+#[tauri::command]
+fn get_autostart_status() -> AutostartStatus {
+    win11_native::get_autostart_status()
+}
+
+#[tauri::command]
+fn set_autostart_enabled(enable: bool) -> Result<AutostartStatus, String> {
+    win11_native::set_autostart_enabled(enable)
+}
+
+#[tauri::command]
+fn send_windows_notification(title: String, body: String) {
+    win11_native::send_native_notification(&title, &body);
 }
 
 // ── Phase 2: Win32 Focus Supervision + Safe Hosts Guard ─────────────────────────
@@ -167,22 +298,58 @@ fn prepare_safe_ota_restart(
 }
 
 fn setup_tray(app: &AppHandle) -> tauri::Result<()> {
-    let show_item = MenuItem::with_id(app, "show", "打开 KyanFocus", true, None::<&str>)?;
+    let show_item = MenuItem::with_id(app, "show", "打开 KyanFocus 主窗口", true, None::<&str>)?;
+    let fullscreen_item =
+        MenuItem::with_id(app, "fullscreen", "切换全屏显示 (F11)", true, None::<&str>)?;
+    let mini_item =
+        MenuItem::with_id(app, "mini", "切换桌面悬浮灵动岛 (Alt+M)", true, None::<&str>)?;
     let spotlight_item =
         MenuItem::with_id(app, "spotlight", "Spotlight 命令条 (Alt+Space)", true, None::<&str>)?;
     let snip_item =
         MenuItem::with_id(app, "snip", "框选截屏答疑 (Alt+A)", true, None::<&str>)?;
     let quit_item = MenuItem::with_id(app, "quit", "安全退出（自动还原 hosts）", true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&show_item, &spotlight_item, &snip_item, &quit_item])?;
+    let menu = Menu::with_items(
+        app,
+        &[
+            &show_item,
+            &fullscreen_item,
+            &mini_item,
+            &spotlight_item,
+            &snip_item,
+            &quit_item,
+        ],
+    )?;
 
     let mut builder = TrayIconBuilder::with_id("kyanfocus-tray")
         .menu(&menu)
-        .tooltip("KyanFocus · 2028 西电机电考研")
+        .tooltip("KyanFocus · Windows 11 考研专注监督")
         .on_menu_event(|app, event| match event.id().as_ref() {
             "show" => {
                 if let Some(w) = app.get_webview_window("main") {
+                    let _ = w.unminimize();
                     let _ = w.show();
                     let _ = w.set_focus();
+                }
+            }
+            "fullscreen" => {
+                if let Some(w) = app.get_webview_window("main") {
+                    let _ = w.show();
+                    let _ = w.set_focus();
+                    let cur_fs = w.is_fullscreen().unwrap_or(false);
+                    if !cur_fs && w.is_maximized().unwrap_or(false) {
+                        let _ = w.unmaximize();
+                    }
+                    let _ = w.set_fullscreen(!cur_fs);
+                    win11_native::sync_win11_corners(&w);
+                    let mode = app.try_state::<WindowModeState>();
+                    let _ = w.emit("kyan:window-state", build_window_state(&w, mode.as_deref()));
+                }
+            }
+            "mini" => {
+                if let Some(w) = app.get_webview_window("main") {
+                    let _ = w.show();
+                    let _ = w.set_focus();
+                    let _ = w.emit("kyan:toggle-mini", ());
                 }
             }
             "spotlight" => {
@@ -244,6 +411,7 @@ fn setup_global_shortcuts(app: &AppHandle) {
     let spotlight_sc = Shortcut::new(Some(Modifiers::ALT), Code::Space);
     let snip_sc = Shortcut::new(Some(Modifiers::ALT), Code::KeyA);
     let prompt_relay_sc = Shortcut::new(Some(Modifiers::ALT), Code::KeyV);
+    let mini_sc = Shortcut::new(Some(Modifiers::ALT), Code::KeyM);
 
     let _ = app
         .global_shortcut()
@@ -278,17 +446,37 @@ fn setup_global_shortcuts(app: &AppHandle) {
                 }
             }
         });
+
+    let _ = app
+        .global_shortcut()
+        .on_shortcut(mini_sc, |app, _sc, event| {
+            if event.state == ShortcutState::Pressed {
+                if let Some(w) = app.get_webview_window("main") {
+                    let _ = w.show();
+                    let _ = w.set_focus();
+                    let _ = w.emit("kyan:toggle-mini", ());
+                }
+            }
+        });
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         .manage(GuardState::default())
+        .manage(WindowModeState::default())
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .plugin(tauri_plugin_updater::Builder::new().build())
-        .on_window_event(|window, event| {
-            if let WindowEvent::CloseRequested { api, .. } = event {
+        .on_window_event(|window, event| match event {
+            WindowEvent::Resized(_) => {
+                if let Some(w) = window.app_handle().get_webview_window(window.label()) {
+                    win11_native::sync_win11_corners(&w);
+                    let mode = window.app_handle().try_state::<WindowModeState>();
+                    let _ = w.emit("kyan:window-state", build_window_state(&w, mode.as_deref()));
+                }
+            }
+            WindowEvent::CloseRequested { api, .. } => {
                 let app = window.app_handle();
                 if let Some(guard) = app.try_state::<GuardState>() {
                     if guard.is_locked() {
@@ -304,6 +492,7 @@ pub fn run() {
                 api.prevent_close();
                 let _ = window.hide();
             }
+            _ => {}
         })
         .setup(|app| {
             // Startup crash-recovery: guarantee no orphaned hosts entries remain after a crash
@@ -321,6 +510,16 @@ pub fn run() {
             smtc_media_action,
             set_window_vibrancy_mode,
             set_window_topmost,
+            get_window_state,
+            toggle_window_maximize,
+            toggle_window_fullscreen,
+            set_window_fullscreen,
+            set_window_mini_mode,
+            set_taskbar_focus_progress,
+            update_tray_tooltip,
+            get_autostart_status,
+            set_autostart_enabled,
+            send_windows_notification,
             start_focus_guard,
             update_focus_guard_config,
             allow_offender_as_study,

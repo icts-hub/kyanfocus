@@ -1,7 +1,6 @@
 import { motion } from 'framer-motion';
 import { Sun, Calendar, Layers, TrendingUp, Settings, FolderInput } from 'lucide-react';
 import { useKyanStore, type NavTab } from '../store/useKyanStore';
-import { controlWindow } from '../lib/tauriBridge';
 import { APP_CURRENT_VERSION } from '../lib/otaUpdater';
 import { IOS_SPRING, TAP_FEEDBACK } from '../lib/motion';
 
@@ -42,30 +41,22 @@ export function Sidebar({
   return (
     <aside className="kf-sidebar flex h-full w-[232px] shrink-0 flex-col justify-between px-4 py-5">
       <div className="flex flex-col gap-6">
-        {/* Subtle monochrome window controls (Apple macOS restraint) + drag handle */}
+        {/* Windows 11 Native Brand Header + Settings (caption buttons live authentically at top-right) */}
         <div
           data-tauri-drag-region
-          className="flex items-center justify-between px-1"
+          className="flex items-center justify-between px-1.5 pt-1"
         >
-          <div className="no-drag group flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => void controlWindow('close')}
-              title="隐藏至托盘"
-              className="h-3 w-3 rounded-full bg-[#C7C7CC] transition-colors group-hover:bg-[#FF5F57] dark:bg-[#3A3A3C]"
+          <div data-tauri-drag-region className="flex items-center gap-2">
+            <span
+              className="h-2 w-2 rounded-full"
+              style={{ background: 'var(--kf-accent-blue)' }}
             />
-            <button
-              type="button"
-              onClick={() => void controlWindow('minimize')}
-              title="最小化"
-              className="h-3 w-3 rounded-full bg-[#C7C7CC] transition-colors group-hover:bg-[#FEBC2E] dark:bg-[#3A3A3C]"
-            />
-            <button
-              type="button"
-              onClick={() => void controlWindow('toggleMaximize')}
-              title="最大化 / 还原"
-              className="h-3 w-3 rounded-full bg-[#C7C7CC] transition-colors group-hover:bg-[#28C840] dark:bg-[#3A3A3C]"
-            />
+            <span
+              className="text-[13px] font-semibold tracking-[-0.015em]"
+              style={{ color: 'var(--kf-text-primary)' }}
+            >
+              KyanFocus
+            </span>
           </div>
           <motion.button
             type="button"

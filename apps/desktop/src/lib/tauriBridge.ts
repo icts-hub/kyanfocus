@@ -53,6 +53,19 @@ export interface SafeRestartReport {
   message: string;
 }
 
+export interface WindowStateSnapshot {
+  isMaximized: boolean;
+  isFullscreen: boolean;
+  isAlwaysOnTop: boolean;
+}
+
+export interface AutostartStatus {
+  enabled: boolean;
+  supported: boolean;
+  executablePath: string;
+  message: string;
+}
+
 export function isTauriRuntime(): boolean {
   return typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
 }
@@ -92,13 +105,122 @@ export async function setWindowTopmost(topmost: boolean): Promise<void> {
   await tauriInvoke('set_window_topmost', { topmost });
 }
 
-export async function controlWindow(action: 'minimize' | 'toggleMaximize' | 'close'): Promise<void> {
+export async function getWindowStateNative(): Promise<WindowStateSnapshot> {
+  const res = await tauriInvoke<WindowStateSnapshot>('get_window_state');
+  if (res) return res;
+  return {
+    isMaximized: false,
+    isFullscreen: typeof document !== 'undefined' && Boolean(document.fullscreenElement),
+    isAlwaysOnTop: false
+  };
+}
+
+export async function toggleWindowMaximizeNative(): Promise<WindowStateSnapshot> {
+  const res = await tauriInvoke<WindowStateSnapshot>('toggle_window_maximize');
+  if (res) return res;
+  return toggleWindowFullscreenNative();
+}
+
+export async function toggleWindowFullscreenNative(): Promise<WindowStateSnapshot> {
+  const res = await tauriInvoke<WindowStateSnapshot>('toggle_window_fullscreen');
+  if (res) return res;
+  if (typeof document !== 'undefined') {
+    try {
+      if (document.fullscreenElement) {
+        await document.exitFullscreen();
+        return { isMaximized: false, isFullscreen: false, isAlwaysOnTop: false };
+      } else {
+        await document.documentElement.requestFullscreen();
+        return { isMaximized: false, isFullscreen: true, isAlwaysOnTop: false };
+      }
+    } catch {
+      // ignore if user gesture blocked
+    }
+  }
+  return { isMaximized: false, isFullscreen: false, isAlwaysOnTop: false };
+}
+
+export async function setWindowFullscreenNative(fullscreen: boolean): Promise<WindowStateSnapshot> {
+  const res = await tauriInvoke<WindowStateSnapshot>('set_window_fullscreen', { fullscreen });
+  if (res) return res;
+  if (typeof document !== 'undefined') {
+    try {
+      if (!fullscreen && document.fullscreenElement) {
+        await document.exitFullscreen();
+      } else if (fullscreen && !document.fullscreenElement) {
+        await document.documentElement.requestFullscreen();
+      }
+    } catch {
+      // ignore
+    }
+  }
+  return { isMaximized: false, isFullscreen: fullscreen, isAlwaysOnTop: false };
+}
+
+export async function setWindowMiniModeNative(mini: boolean): Promise<WindowStateSnapshot> {
+  const res = await tauriInvoke<WindowStateSnapshot>('set_window_mini_mode', { mini });
+  return res ?? { isMaximized: false, isFullscreen: false, isAlwaysOnTop: mini };
+}
+
+export async function setTaskbarFocusProgressNative(
+  state: 'none' | 'normal' | 'paused' | 'error',
+  completed = 0,
+  total = 100
+): Promise<void> {
+  await tauriInvoke('set_taskbar_focus_progress', { state, completed, total });
+}
+
+export async function updateTrayTooltipNative(tooltip: string): Promise<void> {
+  await tauriInvoke('update_tray_tooltip', { tooltip });
+}
+
+export async function getAutostartStatusNative(): Promise<AutostartStatus> {
+  const res = await tauriInvoke<AutostartStatus>('get_autostart_status');
+  return (
+    res ?? {
+      enabled: false,
+      supported: false,
+      executablePath: '',
+      message: '请在 Windows 11 安装版内启用系统开机自启'
+    }
+  );
+}
+
+export async function setAutostartEnabledNative(
+  enable: boolean
+): Promise<{ ok: boolean; status?: AutostartStatus; error?: string }> {
+  if (!isTauriRuntime()) {
+    return { ok: false, error: '浏览器预览模式不支持修改 Windows 启动项，请在安装版内开启' };
+  }
+  try {
+    const { invoke } = await import('@tauri-apps/api/core');
+    const status = await invoke<AutostartStatus>('set_autostart_enabled', { enable });
+    return { ok: true, status };
+  } catch (err) {
+    return { ok: false, error: typeof err === 'string' ? err : '设置开机自启失败' };
+  }
+}
+
+export async function sendWindowsNotificationNative(title: string, body: string): Promise<void> {
+  await tauriInvoke('send_windows_notification', { title, body });
+}
+
+export async function controlWindow(
+  action: 'minimize' | 'toggleMaximize' | 'toggleFullscreen' | 'close'
+): Promise<void> {
+  if (action === 'toggleFullscreen') {
+    await toggleWindowFullscreenNative();
+    return;
+  }
+  if (action === 'toggleMaximize') {
+    await toggleWindowMaximizeNative();
+    return;
+  }
   if (!isTauriRuntime()) return;
   try {
     const { getCurrentWindow } = await import('@tauri-apps/api/window');
     const win = getCurrentWindow();
     if (action === 'minimize') await win.minimize();
-    else if (action === 'toggleMaximize') await win.toggleMaximize();
     else if (action === 'close') await win.hide(); // tray resident behavior
   } catch {
     // ignore in browser preview
@@ -242,4 +364,14 @@ export function listenGuardStateEvent(callback: (snap: GuardSnapshot) => void): 
 
 export function listenAltF4BlockedEvent(callback: () => void): Promise<() => void> {
   return listenTauriEvent('guard://alt-f4-blocked', () => callback());
+}
+
+export function listenWindowStateEvent(
+  callback: (state: WindowStateSnapshot) => void
+): Promise<() => void> {
+  return listenTauriEvent<WindowStateSnapshot>('kyan:window-state', callback);
+}
+
+export function listenToggleMiniEvent(callback: () => void): Promise<() => void> {
+  return listenTauriEvent('kyan:toggle-mini', () => callback());
 }
