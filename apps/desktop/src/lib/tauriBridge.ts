@@ -21,7 +21,9 @@ export interface SmtcStatus {
 export interface GuardConfigPayload {
   enabled: boolean;
   strictMode: boolean;
+  lectureMode: boolean;
   whitelistProcesses: string[];
+  studyKeywords: string[];
   distractionKeywords: string[];
   blockedDomains: string[];
   enableHostsGuard: boolean;
@@ -107,6 +109,22 @@ export async function controlWindow(action: 'minimize' | 'toggleMaximize' | 'clo
 
 export async function startFocusGuard(config: GuardConfigPayload): Promise<GuardSnapshot | null> {
   return tauriInvoke<GuardSnapshot>('start_focus_guard', { config });
+}
+
+export async function updateFocusGuardConfigNative(
+  config: GuardConfigPayload
+): Promise<GuardSnapshot | null> {
+  return tauriInvoke<GuardSnapshot>('update_focus_guard_config', { config });
+}
+
+export async function allowOffenderAsStudyNative(
+  processName?: string,
+  windowTitle?: string
+): Promise<GuardSnapshot | null> {
+  return tauriInvoke<GuardSnapshot>('allow_offender_as_study', {
+    processName,
+    windowTitle
+  });
 }
 
 export async function stopFocusGuard(): Promise<GuardSnapshot | null> {

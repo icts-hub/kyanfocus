@@ -37,6 +37,9 @@ export function DynamicIsland() {
     togglePauseFocus,
     finishFocus,
     toggleIslandWarningPreview,
+    guardConfig,
+    updateGuardConfig,
+    allowCurrentOffenderAsStudy,
     guardSnapshot,
     simulateGuardEscalation,
     aiRelay,
@@ -241,10 +244,17 @@ export function DynamicIsland() {
                   {warningCountdown} 秒后开启专注锁，回来继续吧
                 </span>
               </div>
-              <div className="flex shrink-0 items-center gap-2">
+              <div className="flex shrink-0 items-center gap-1.5">
                 <span className="kf-tabular text-[13px] font-semibold text-[#FF9F0A]">
                   00:{String(warningCountdown).padStart(2, '0')}
                 </span>
+                <button
+                  type="button"
+                  onClick={() => void allowCurrentOffenderAsStudy()}
+                  className="rounded-full bg-[#0A84FF]/28 px-2.5 py-0.5 text-[11px] font-medium text-[#7CC0FF] hover:bg-[#0A84FF]/40"
+                >
+                  这是网课，放行
+                </button>
                 <button
                   type="button"
                   onClick={() => {
@@ -510,11 +520,24 @@ export function DynamicIsland() {
                   <motion.button
                     type="button"
                     whileTap={TAP_FEEDBACK}
-                    onClick={() => void simulateGuardEscalation('warning_15s')}
-                    className="ml-auto flex items-center gap-1 rounded-full bg-[#0A84FF]/20 px-3 py-1.5 text-[12px] font-medium text-[#64B5FF] hover:bg-[#0A84FF]/30"
+                    onClick={() => {
+                      const nextLecture = !guardConfig.lectureMode;
+                      updateGuardConfig({ lectureMode: nextLecture });
+                      showToast(
+                        nextLecture
+                          ? '已开启网课模式：看 B站/网盘/播放器 网课不再拦截'
+                          : '已关闭网课模式：将严格监测非学习视频页'
+                      );
+                    }}
+                    className="ml-auto flex items-center gap-1 rounded-full px-3 py-1.5 text-[12px] font-medium"
+                    style={
+                      guardConfig.lectureMode
+                        ? { background: 'rgba(10, 132, 255, 0.24)', color: '#64B5FF' }
+                        : { background: 'rgba(255, 255, 255, 0.08)', color: '#AEAEB2' }
+                    }
                   >
                     <ShieldAlert className="h-3 w-3" />
-                    <span>15s 预警演练</span>
+                    <span>{guardConfig.lectureMode ? '网课模式 · 开' : '网课模式 · 关'}</span>
                   </motion.button>
                 )}
               </div>

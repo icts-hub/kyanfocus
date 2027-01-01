@@ -457,7 +457,7 @@ object PlanImporter {
             put("k", settings.supabaseAnonKey.trim())
             put("id", settings.userId.trim())
             put("ai", settings.webAiUrl.trim())
-            put("planUrl", settings.subscribedPlanUrl.trim())
+            put("spu", settings.subscribedPlanUrl.trim())
         }.toString()
         val b64 = Base64.getEncoder().encodeToString(json.toByteArray(StandardCharsets.UTF_8))
         return "KYANPAIR2:$b64"
@@ -481,7 +481,7 @@ object PlanImporter {
                 supabaseAnonKey = obj.optString("k", ""),
                 userId = obj.optString("id", ""),
                 webAiUrl = obj.optString("ai", ""),
-                subscribedPlanUrl = obj.optString("planUrl", "")
+                subscribedPlanUrl = obj.optString("spu", "").ifBlank { obj.optString("planUrl", "") }
             )
         }.getOrNull()
     }

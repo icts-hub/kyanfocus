@@ -66,6 +66,25 @@ fn start_focus_guard(
 }
 
 #[tauri::command]
+fn update_focus_guard_config(
+    app: AppHandle,
+    guard: State<'_, GuardState>,
+    config: GuardConfig,
+) -> GuardSnapshot {
+    guard.update_live_config(&app, config)
+}
+
+#[tauri::command]
+fn allow_offender_as_study(
+    app: AppHandle,
+    guard: State<'_, GuardState>,
+    process_name: Option<String>,
+    window_title: Option<String>,
+) -> GuardSnapshot {
+    guard.allow_offender_as_study(&app, process_name, window_title)
+}
+
+#[tauri::command]
 fn stop_focus_guard(app: AppHandle, guard: State<'_, GuardState>) -> GuardSnapshot {
     guard.stop_and_cleanup(Some(&app))
 }
@@ -303,6 +322,8 @@ pub fn run() {
             set_window_vibrancy_mode,
             set_window_topmost,
             start_focus_guard,
+            update_focus_guard_config,
+            allow_offender_as_study,
             stop_focus_guard,
             get_guard_snapshot,
             get_foreground_window_info,

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
 import { Shield, Scissors, Download, RotateCcw, ChevronDown, ChevronRight } from 'lucide-react';
 import { useKyanStore, type ThemeMode } from '../../store/useKyanStore';
@@ -47,8 +47,26 @@ export function SettingsSheet() {
   const [mirror, setMirror] = useState(otaMirrorPrefix);
   const [domainsText, setDomainsText] = useState(guardConfig.blockedDomains.join(', '));
   const [whitelistText, setWhitelistText] = useState(guardConfig.whitelistProcesses.join(', '));
+  const [studyKeywordsText, setStudyKeywordsText] = useState((guardConfig.studyKeywords ?? []).join(', '));
   const [keywordsText, setKeywordsText] = useState(guardConfig.distractionKeywords.join(', '));
   const [testing, setTesting] = useState(false);
+
+  // Keep form synced whenever Settings opens (prevents stale state after KYANPAIR2 pairing!)
+  useEffect(() => {
+    if (activeSheet !== 'settings') return;
+    setGhRepo(githubSyncConfig.repo || 'icts-hub/kyanfocus-data');
+    setGhToken(githubSyncConfig.token);
+    setGhBranch(githubSyncConfig.branch || 'main');
+    setUrl(supabaseConfig.url);
+    setAnonKey(supabaseConfig.anonKey);
+    setUserId(supabaseConfig.userId ?? '');
+    setAiUrl(webAiUrl);
+    setMirror(otaMirrorPrefix);
+    setDomainsText(guardConfig.blockedDomains.join(', '));
+    setWhitelistText(guardConfig.whitelistProcesses.join(', '));
+    setStudyKeywordsText((guardConfig.studyKeywords ?? []).join(', '));
+    setKeywordsText(guardConfig.distractionKeywords.join(', '));
+  }, [activeSheet, githubSyncConfig, supabaseConfig, webAiUrl, otaMirrorPrefix, guardConfig]);
 
   const parseCsv = (raw: string) =>
     raw
@@ -69,6 +87,7 @@ export function SettingsSheet() {
     updateGuardConfig({
       blockedDomains: parseCsv(domainsText),
       whitelistProcesses: parseCsv(whitelistText),
+      studyKeywords: parseCsv(studyKeywordsText),
       distractionKeywords: parseCsv(keywordsText)
     });
 
@@ -285,6 +304,30 @@ export function SettingsSheet() {
               </div>
               <div className="kf-hairline w-full" />
               <div className="flex items-center justify-between text-[12px]">
+                <span className="font-medium" style={{ color: 'var(--kf-text-primary)' }}>
+                  网课友好模式（默认开启：自动放行 B站/网盘/播放器 看网课）
+                </span>
+                <input
+                  type="checkbox"
+                  checked={guardConfig.lectureMode ?? true}
+                  onChange={(e) => updateGuardConfig({ lectureMode: e.target.checked })}
+                  className="h-4 w-4 accent-[#007AFF]"
+                />
+              </div>
+              <div className="kf-hairline w-full" />
+              <div className="flex items-center justify-between text-[12px]">
+                <span style={{ color: 'var(--kf-text-secondary)' }}>
+                  极严纯白名单模式（关闭网课模式后，仅放行下方进程）
+                </span>
+                <input
+                  type="checkbox"
+                  checked={guardConfig.strictMode}
+                  onChange={(e) => updateGuardConfig({ strictMode: e.target.checked })}
+                  className="h-4 w-4 accent-[#007AFF]"
+                />
+              </div>
+              <div className="kf-hairline w-full" />
+              <div className="flex items-center justify-between text-[12px]">
                 <span style={{ color: 'var(--kf-text-secondary)' }}>
                   专注期写入系统 hosts 屏蔽摸鱼域名（结束/崩溃/OTA 自动还原）
                 </span>
@@ -297,8 +340,24 @@ export function SettingsSheet() {
               </div>
             </div>
 
-            {/* Editable Whitelist, Keywords & Hosts Domains */}
+            {/* Editable Whitelist, Study Keywords, Distraction Keywords & Hosts Domains */}
             <div className="kf-surface-card flex flex-col gap-2 p-3.5 text-[12px]">
+              <label style={{ color: 'var(--kf-text-secondary)' }}>
+                网课 / 学习免检标题关键词（即使在 B站/YouTube 含这些词也永不拦截）
+              </label>
+              <input
+                value={studyKeywordsText}
+                onChange={(e) => setStudyKeywordsText(e.target.value)}
+                className="rounded-[9px] px-3 py-1.5 text-[12px] outline-none"
+                style={{ background: 'var(--kf-fill-control)', color: 'var(--kf-text-primary)' }}
+              />
+              <label style={{ color: 'var(--kf-text-secondary)' }}>摸鱼窗口标题关键词</label>
+              <input
+                value={keywordsText}
+                onChange={(e) => setKeywordsText(e.target.value)}
+                className="rounded-[9px] px-3 py-1.5 text-[12px] outline-none"
+                style={{ background: 'var(--kf-fill-control)', color: 'var(--kf-text-primary)' }}
+              />
               <label style={{ color: 'var(--kf-text-secondary)' }}>hosts 屏蔽摸鱼域名（逗号分隔）</label>
               <input
                 value={domainsText}
@@ -306,14 +365,7 @@ export function SettingsSheet() {
                 className="rounded-[9px] px-3 py-1.5 text-[12px] outline-none"
                 style={{ background: 'var(--kf-fill-control)', color: 'var(--kf-text-primary)' }}
               />
-              <label style={{ color: 'var(--kf-text-secondary)' }}>摸鱼窗口标题关键词（浏览器内也拦截）</label>
-              <input
-                value={keywordsText}
-                onChange={(e) => setKeywordsText(e.target.value)}
-                className="rounded-[9px] px-3 py-1.5 text-[12px] outline-none"
-                style={{ background: 'var(--kf-fill-control)', color: 'var(--kf-text-primary)' }}
-              />
-              <label style={{ color: 'var(--kf-text-secondary)' }}>学习白名单进程名</label>
+              <label style={{ color: 'var(--kf-text-secondary)' }}>学习白名单进程名（含常见播放器/网盘/浏览器）</label>
               <input
                 value={whitelistText}
                 onChange={(e) => setWhitelistText(e.target.value)}

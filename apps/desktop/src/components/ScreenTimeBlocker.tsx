@@ -15,6 +15,7 @@ export function ScreenTimeBlocker() {
     guardSnapshot,
     activeFocus,
     resumeFromScreenTimeLock,
+    allowCurrentOffenderAsStudy,
     confirmForcedAbandonFromLock
   } = useKyanStore();
 
@@ -134,6 +135,26 @@ export function ScreenTimeBlocker() {
             >
               <ArrowLeft className="h-4 w-4" />
               <span>回到学习（关闭摸鱼窗口）</span>
+            </motion.button>
+
+            {/* 1-Click False-Positive Escape Hatch for Online Lectures / Study Tools */}
+            <motion.button
+              type="button"
+              whileTap={TAP_FEEDBACK}
+              transition={IOS_SPRING}
+              onClick={() => {
+                setShowAbandonForm(false);
+                setReason('');
+                setErrorMsg(null);
+                void allowCurrentOffenderAsStudy();
+              }}
+              className="mt-2.5 flex w-full max-w-[300px] items-center justify-center rounded-full py-2.5 text-[13px] font-medium"
+              style={{
+                background: 'var(--kf-fill-control)',
+                color: 'var(--kf-text-primary)'
+              }}
+            >
+              这是网课 / 学习窗口，立即放行（不记红标）
             </motion.button>
 
             {/* Anti-Cheat 30s Cooldown & >=15-char Reason Abandonment Drawer */}

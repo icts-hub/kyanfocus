@@ -21,7 +21,7 @@ object FocusLockManager {
     val isLocked: Boolean
         get() = _state.value.isLocked
 
-    /** Packages allowed even during active lock (phone dialer, system UI, settings for emergency, KyanFocus). */
+    /** Packages allowed even during active lock (system dialer/UI, KyanFocus, and common study/lecture/vocab apps). */
     private val defaultWhitelist = setOf(
         "com.kyanfocus.android",
         "com.kyanfocus.android.debug",
@@ -32,7 +32,28 @@ object FocusLockManager {
         "com.android.phone",
         "com.android.emergency",
         "com.android.packageinstaller",
-        "com.google.android.packageinstaller"
+        "com.google.android.packageinstaller",
+        // Common Chinese online course, vocab, PDF & note apps
+        "com.icourse163.mooc",
+        "com.chaoxing.mobile",
+        "com.able.wisdomtree",
+        "com.zhihuishu.student",
+        "com.baidu.netdisk",
+        "com.alicloud.databox",
+        "com.quark.browser",
+        "com.maimemo.android.momo",
+        "cn.com.langeasy.LangEasyLexis",
+        "com.shanbay.sentence",
+        "com.jiongji.andriod.card",
+        "com.ichi2.anki",
+        "com.eusoft.eudic",
+        "com.youdao.dict",
+        "cn.wps.moffice_eng",
+        "com.tencent.wemeet.app",
+        "com.alibaba.android.rimet",
+        "md.obsidian",
+        "notion.id",
+        "com.microsoft.office.onenote"
     )
 
     fun isPackageAllowedDuringLock(packageName: String?): Boolean {

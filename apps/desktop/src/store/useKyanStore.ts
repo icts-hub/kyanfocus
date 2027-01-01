@@ -47,6 +47,7 @@ import {
   type SupabaseConfig
 } from '../lib/supabase';
 import {
+  allowOffenderAsStudyNative,
   captureScreenForSnip,
   copyImageToClipboardBridge,
   copyTextToClipboardBridge,
@@ -56,6 +57,7 @@ import {
   stopFocusGuard,
   triggerGuardSimulationNative,
   unlockWithAbandonReasonNative,
+  updateFocusGuardConfigNative,
   type GuardConfigPayload,
   type GuardSnapshot
 } from '../lib/tauriBridge';
@@ -282,6 +284,7 @@ interface KyanStoreState {
 
   // Phase 2 Actions: Supervision, AI Relay & OTA
   updateGuardConfig: (partial: Partial<GuardConfigPayload>) => void;
+  allowCurrentOffenderAsStudy: () => Promise<void>;
   syncGuardSnapshotFromNative: (snap: GuardSnapshot) => void;
   tickGuardSecond: () => void;
   simulateGuardEscalation: (stage: 'warning_15s' | 'locked_30s' | 'monitoring') => Promise<void>;
@@ -314,24 +317,75 @@ function uid(prefix: string): string {
 
 let autoPushDebounceTimer: ReturnType<typeof setTimeout> | null = null;
 
+const DEFAULT_STUDY_KEYWORDS = [
+  '考研', '网课', '高数', '高等数学', '线代', '线性代数', '概率', '数一', '数二', '数三',
+  '数学一', '数学二', '机械原理', '841', '408', '数据结构', '计组', '操作系统', '计算机网络',
+  '信号与系统', '电路', '模电', '数电', '英语一', '英语二', '长难句', '真题', '阅读理解',
+  '政治', '马原', '毛中特', '肖秀荣', '徐涛', '腿姐', '张宇', '武忠祥', '汤家凤', '李永乐',
+  '李林', '唐迟', '田静', '王道', '孙桓', 'mooc', '中国大学', '学堂在线', '超星', '学习通',
+  '雨课堂', '知到', '智慧树', '慕课', '教程', '课程', '讲义', '强化班', '基础班', '刷题',
+  '讲解', '精讲', '微积分', '极限', '导数', '积分', '矩阵', '微分方程', '自由度', '瞬心',
+  '齿轮', '凸轮', '连杆', 'lecture', 'course', 'tutorial'
+];
+
+const DEFAULT_WHITELIST_PROCESSES = [
+  'kyanfocus-desktop.exe',
+  'kyanfocus.exe',
+  'msedge.exe',
+  'chrome.exe',
+  'firefox.exe',
+  'brave.exe',
+  'arc.exe',
+  '360chrome.exe',
+  'qqbrowser.exe',
+  'quark.exe',
+  'potplayermini64.exe',
+  'potplayermini.exe',
+  'vlc.exe',
+  'mpv.exe',
+  'video.ui.exe',
+  'microsoft.media.player.exe',
+  'wmplayer.exe',
+  'baidunetdisk.exe',
+  'alidrive.exe',
+  'quarkclouddrive.exe',
+  'wemeetapp.exe',
+  'dingtalk.exe',
+  'classin.exe',
+  'cctalk.exe',
+  'chaoxing.exe',
+  'xiaoetong.exe',
+  'code.exe',
+  'wps.exe',
+  'winword.exe',
+  'powerpnt.exe',
+  'excel.exe',
+  'acrobat.exe',
+  'sumatrapdf.exe',
+  'foxitpdfreader.exe',
+  'cajviewer.exe',
+  'obsidian.exe',
+  'onenote.exe',
+  'notion.exe',
+  'typora.exe',
+  'xmind.exe',
+  'anki.exe',
+  'zotero.exe',
+  'eudic.exe',
+  'youdaodict.exe',
+  'matlab.exe',
+  'acad.exe',
+  'sldworks.exe',
+  'snipaste.exe',
+  'pixpin.exe'
+];
+
 const DEFAULT_GUARD_CONFIG: GuardConfigPayload = {
   enabled: true,
-  strictMode: true,
-  whitelistProcesses: [
-    'kyanfocus-desktop.exe',
-    'code.exe',
-    'msedge.exe',
-    'chrome.exe',
-    'wps.exe',
-    'winword.exe',
-    'acrobat.exe',
-    'sumatrapdf.exe',
-    'obsidian.exe',
-    'onenote.exe',
-    'matlab.exe',
-    'acad.exe',
-    'sldworks.exe'
-  ],
+  strictMode: false,
+  lectureMode: true,
+  whitelistProcesses: DEFAULT_WHITELIST_PROCESSES,
+  studyKeywords: DEFAULT_STUDY_KEYWORDS,
   distractionKeywords: [
     'bilibili',
     '哔哩哔哩',
@@ -346,7 +400,7 @@ const DEFAULT_GUARD_CONFIG: GuardConfigPayload = {
     '英雄联盟',
     '原神'
   ],
-  blockedDomains: ['bilibili.com', 'douyin.com', 'weibo.com', 'zhihu.com', 'xiaohongshu.com'],
+  blockedDomains: ['douyin.com', 'weibo.com', 'xiaohongshu.com'],
   enableHostsGuard: false
 };
 
@@ -1474,8 +1528,69 @@ export const useKyanStore = create<KyanStoreState>()(
       updateWebAiUrl: (webAiUrl) => set({ webAiUrl }),
       updateOtaMirrorPrefix: (otaMirrorPrefix) => set({ otaMirrorPrefix }),
 
-      updateGuardConfig: (partial) =>
-        set({ guardConfig: { ...get().guardConfig, ...partial } }),
+      updateGuardConfig: (partial) => {
+        const next: GuardConfigPayload = { ...get().guardConfig, ...partial };
+        set({ guardConfig: next });
+        if (get().activeFocus || get().guardSnapshot.active) {
+          void updateFocusGuardConfigNative(next).then((snap) => {
+            if (snap) set({ guardSnapshot: snap });
+          });
+        }
+      },
+
+      allowCurrentOffenderAsStudy: async () => {
+        const s = get();
+        const snap = s.guardSnapshot;
+        const proc = (snap.offenderProcess || '').trim();
+        const title = (snap.offenderTitle || '').trim();
+        const procLower = proc.toLowerCase();
+        const browsers = new Set([
+          'msedge.exe',
+          'chrome.exe',
+          'firefox.exe',
+          'brave.exe',
+          'arc.exe',
+          '360chrome.exe',
+          '360se.exe',
+          'qqbrowser.exe',
+          'quark.exe'
+        ]);
+
+        // Permanently remember non-browser lecture players/apps in whitelist
+        if (proc && !browsers.has(procLower)) {
+          const exists = s.guardConfig.whitelistProcesses.some(
+            (w) => w.toLowerCase() === procLower
+          );
+          if (!exists) {
+            const nextCfg: GuardConfigPayload = {
+              ...s.guardConfig,
+              whitelistProcesses: [...s.guardConfig.whitelistProcesses, proc]
+            };
+            set({ guardConfig: nextCfg });
+            void updateFocusGuardConfigNative(nextCfg);
+          }
+        }
+
+        const native = await allowOffenderAsStudyNative(proc || undefined, title || undefined);
+        const af = s.activeFocus;
+        set({
+          activeFocus: af ? { ...af, warningPreview15s: false } : null,
+          guardSnapshot: native ?? {
+            ...snap,
+            stage: af ? 'monitoring' : 'idle',
+            offFocusSeconds: 0,
+            warningRemaining: 0,
+            cooldownRemaining: 0,
+            offenderProcess: '',
+            offenderTitle: ''
+          }
+        });
+        s.showToast(
+          proc
+            ? `已将「${proc}」标为网课/学习窗口并放行，本轮不再拦截`
+            : '已放行当前网课窗口，安心继续听课'
+        );
+      },
 
       syncGuardSnapshotFromNative: (snap) => set({ guardSnapshot: snap }),
 
@@ -1688,6 +1803,33 @@ export const useKyanStore = create<KyanStoreState>()(
     }),
     {
       name: 'kyanfocus-desktop-v1',
+      version: 2,
+      migrate: (persistedState: unknown, version: number) => {
+        const state = (persistedState ?? {}) as Partial<KyanStoreState>;
+        if (version < 2 && state.guardConfig) {
+          const mergedWhitelist = Array.from(
+            new Set([
+              ...DEFAULT_WHITELIST_PROCESSES,
+              ...(state.guardConfig.whitelistProcesses ?? [])
+            ])
+          );
+          const mergedStudy = Array.from(
+            new Set([
+              ...DEFAULT_STUDY_KEYWORDS,
+              ...(state.guardConfig.studyKeywords ?? [])
+            ])
+          );
+          state.guardConfig = {
+            ...DEFAULT_GUARD_CONFIG,
+            ...state.guardConfig,
+            strictMode: false,
+            lectureMode: true,
+            whitelistProcesses: mergedWhitelist,
+            studyKeywords: mergedStudy
+          };
+        }
+        return state as KyanStoreState;
+      },
       partialize: (state) => ({
         activeTab: state.activeTab,
         todaySubTab: state.todaySubTab,
