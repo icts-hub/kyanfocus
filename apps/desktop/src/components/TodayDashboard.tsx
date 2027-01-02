@@ -1,6 +1,6 @@
 import { motion, AnimatePresence } from 'framer-motion';
-import { Check, Play, Search, Plus, Moon, Sun, ChevronLeft, ChevronRight, CalendarClock, Scissors, Brain, Paperclip } from 'lucide-react';
-import { addDays, diffDays, type DailyPlan, type ScheduledTask, type ShelvedGapInfo } from '@scheduler';
+import { Check, Play, Search, Plus, Moon, Sun, ChevronLeft, ChevronRight, CalendarClock, Scissors, Brain, Paperclip, Timer, FileCheck2 } from 'lucide-react';
+import { addDays, diffDays, type DailyPlan, type LecturePracticeRatioResult, type ScheduledTask, type ShelvedGapInfo } from '@scheduler';
 import { useKyanStore, getRealTodayIso, type TodaySubTab } from '../store/useKyanStore';
 import { ThreeRings } from './ThreeRings';
 import { TimelineView } from './TimelineView';
@@ -21,6 +21,7 @@ interface TodayDashboardProps {
   lagAlerts: Array<{ subject: string; lagDays: number; message: string }>;
   shelvedGap: ShelvedGapInfo;
   mathGuard: { ratio: number; triggered: boolean; message: string | null };
+  lecturePractice: LecturePracticeRatioResult;
   diurnalLabel: string;
 }
 
@@ -38,6 +39,7 @@ export function TodayDashboard({
   lagAlerts,
   shelvedGap,
   mathGuard,
+  lecturePractice,
   diurnalLabel
 }: TodayDashboardProps) {
   const {
@@ -249,6 +251,36 @@ export function TodayDashboard({
             }}
           >
             <Brain className="h-3.5 w-3.5" strokeWidth={1.7} />
+          </motion.button>
+
+          <motion.button
+            type="button"
+            whileTap={TAP_FEEDBACK}
+            transition={IOS_SPRING}
+            onClick={() => openSheet('stuck')}
+            title="15m 单题防死磕 · 6m 盲做"
+            className="flex h-8 w-8 items-center justify-center rounded-full"
+            style={{
+              background: 'var(--kf-fill-control)',
+              color: 'var(--kf-text-secondary)'
+            }}
+          >
+            <Timer className="h-3.5 w-3.5" strokeWidth={1.7} />
+          </motion.button>
+
+          <motion.button
+            type="button"
+            whileTap={TAP_FEEDBACK}
+            transition={IOS_SPRING}
+            onClick={() => openSheet('pacer')}
+            title="180m 考场配速模考"
+            className="flex h-8 w-8 items-center justify-center rounded-full"
+            style={{
+              background: 'var(--kf-fill-control)',
+              color: 'var(--kf-text-secondary)'
+            }}
+          >
+            <FileCheck2 className="h-3.5 w-3.5" strokeWidth={1.7} />
           </motion.button>
 
           <motion.button
@@ -554,6 +586,22 @@ export function TodayDashboard({
                   <span className="kf-tabular">
                     数学 {Math.round((mathGuard.ratio || 0.45) * 100)}%
                   </span>
+                  {lecturePractice.totalMinutes > 0 && (
+                    <>
+                      <span>·</span>
+                      <span
+                        className="kf-tabular"
+                        style={{
+                          color: lecturePractice.triggered
+                            ? 'var(--kf-accent-red)'
+                            : 'var(--kf-text-tertiary)',
+                          fontWeight: lecturePractice.triggered ? 500 : 400
+                        }}
+                      >
+                        课:题 1:{lecturePractice.practiceToLectureRatio}
+                      </span>
+                    </>
+                  )}
                   <span className="hidden">{diurnalLabel}</span>
                 </div>
 

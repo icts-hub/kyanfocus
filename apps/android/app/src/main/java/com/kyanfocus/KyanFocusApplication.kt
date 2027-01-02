@@ -4,6 +4,9 @@ import android.app.Application
 import com.kyanfocus.data.GitHubSyncClient
 import com.kyanfocus.data.KyanRepository
 import com.kyanfocus.data.SupabaseRealtimeClient
+import com.kyanfocus.domain.SubjectCode
+import com.kyanfocus.supervision.AicyNotificationHelper
+import com.kyanfocus.supervision.FaceDownLockMonitor
 import com.kyanfocus.supervision.FocusLockManager
 
 class KyanFocusApplication : Application() {
@@ -17,9 +20,21 @@ class KyanFocusApplication : Application() {
     lateinit var realtimeClient: SupabaseRealtimeClient
         private set
 
+    private lateinit var faceDownMonitor: FaceDownLockMonitor
+
     override fun onCreate() {
         super.onCreate()
         repository = KyanRepository(this)
+        AicyNotificationHelper.ensureChannels(this)
+        faceDownMonitor = FaceDownLockMonitor(this) {
+            val next = repository.tasks.value.firstOrNull { !it.completed }
+            FaceDownLockMonitor.triggerQuickDeskFocus(
+                context = this,
+                taskTitle = next?.title ?: "倒扣桌面 · 专注学习",
+                subject = next?.subject ?: SubjectCode.MATH1
+            )
+        }
+        syncFaceDownSensor(repository.settings.value.faceDownAutoLock)
 
         gitHubSyncClient = GitHubSyncClient(
             onRemoteFocusLockChanged = { shouldLock, subject, remainingSeconds, taskTitle, sessionId ->
@@ -89,8 +104,14 @@ class KyanFocusApplication : Application() {
         }
     }
 
+    fun syncFaceDownSensor(enabled: Boolean) {
+        if (!::faceDownMonitor.isInitialized) return
+        if (enabled) faceDownMonitor.start() else faceDownMonitor.stop()
+    }
+
     fun onAppForegrounded() {
         val cfg = repository.settings.value
+        syncFaceDownSensor(cfg.faceDownAutoLock)
         if (cfg.isGitHubSyncReady()) {
             gitHubSyncClient.triggerImmediateCheck(cfg) {
                 repository.buildCloudPlanPayload("github-sync")

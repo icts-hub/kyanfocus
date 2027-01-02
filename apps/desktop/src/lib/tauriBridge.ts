@@ -458,7 +458,7 @@ export interface WorkspaceLaunchResult {
 
 export interface ActiveRecallCardPayload {
   id: string;
-  kind: 'mistake' | 'formula';
+  kind: 'mistake' | 'formula' | 'vocab' | 'feynman';
   subject: 'math1' | 'mech841' | 'english1' | 'politics';
   subjectLabel: string;
   title: string;
@@ -510,9 +510,9 @@ export type IslandActionMessage =
   | { type: 'dismiss_warning' }
   | { type: 'add_thought'; content: string }
   | { type: 'trigger_drill' }
-  | { type: 'grade_drill'; cardId: string; kind: 'mistake' | 'formula'; mastery: 'forgot' | 'fuzzy' | 'mastered' }
+  | { type: 'grade_drill'; cardId: string; kind: 'mistake' | 'formula' | 'vocab' | 'feynman'; mastery: 'forgot' | 'fuzzy' | 'mastered' }
   | { type: 'dismiss_drill' }
-  | { type: 'clipboard_to_ai'; dataUrl: string; scenarioId: 'math1_socratic' | 'mech841_stepwise' | 'english1_sentence' }
+  | { type: 'clipboard_to_ai'; dataUrl: string; scenarioId: 'math1_socratic' | 'mech841_stepwise' | 'english1_sentence' | 'handwriting_audit' }
   | { type: 'clipboard_to_mistake'; dataUrl: string }
   | { type: 'relay_switch_prompt' }
   | { type: 'relay_flowback_mistake' }

@@ -76,7 +76,11 @@ fun MistakesAiScreen(
     LaunchedEffect(incomingSharedText) {
         if (!incomingSharedText.isNullOrBlank()) {
             coreInsight = incomingSharedText
-            if (bookRef.isBlank()) bookRef = "系统分享摘录"
+            if (bookRef.isBlank()) bookRef = "划词 / 真题摘录"
+            val engScenario = KaoyanCalendar.AI_SCENARIOS.firstOrNull { it.id == "english1_sentence" }
+            if (engScenario != null && incomingSharedText.any { it in 'a'..'z' || it in 'A'..'Z' }) {
+                selectedScenario = engScenario
+            }
             onConsumedSharedText()
         }
     }
@@ -141,7 +145,7 @@ fun MistakesAiScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     KyanSpringPillButton(
-                        text = "拍照识题",
+                        text = "拍题目",
                         primary = true,
                         onClick = {
                             val uri = WebAiBridge.createCameraPhotoUri(context)
@@ -151,10 +155,21 @@ fun MistakesAiScreen(
                         modifier = Modifier.weight(1f)
                     )
                     KyanSpringPillButton(
-                        text = "从相册选图",
+                        text = "拍草稿纠错",
                         primary = false,
-                        onClick = { galleryLauncher.launch("image/*") },
+                        onClick = {
+                            val audit = KaoyanCalendar.AI_SCENARIOS.firstOrNull { it.id == "handwriting_audit" }
+                            if (audit != null) selectedScenario = audit
+                            val uri = WebAiBridge.createCameraPhotoUri(context)
+                            tempCameraUri = uri
+                            cameraLauncher.launch(uri)
+                        },
                         modifier = Modifier.weight(1f)
+                    )
+                    KyanSpringPillButton(
+                        text = "相册",
+                        primary = false,
+                        onClick = { galleryLauncher.launch("image/*") }
                     )
                 }
 

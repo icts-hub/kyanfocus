@@ -21,7 +21,15 @@ import {
   parseImportedSyllabus,
   exportSyllabusToJson,
   encodeSyncPairingCode,
-  decodeSyncPairingCode
+  decodeSyncPairingCode,
+  ENGLISH1_TRICKY_VOCAB,
+  XIDIAN_841_CHECKLISTS,
+  EXAM_PACER_PRESETS,
+  inferSessionActivityType,
+  computeLecturePracticeRatio,
+  match841Checklist,
+  computeWeaknessHeatmap,
+  buildWeeklyScoreCheckup
 } from '../src/index.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -389,4 +397,62 @@ test('Partial mobile syllabus JSON (missing phases/milestones) auto-normalizes i
   assert.equal(sched.days.length, 361);
   assert.ok(sched.days.some((d) => d.date === '2027-01-01'));
   assert.ok(Array.isArray(sched.milestones) && sched.milestones.length > 0);
+});
+
+test('v2.1 Exam-Efficiency Banks, 1:2 Lecture:Practice Gate, 841 Pitfall Matcher, Weakness Heatmap & Weekly Checkup', () => {
+  assert.equal(ENGLISH1_TRICKY_VOCAB.length, 20);
+  assert.equal(XIDIAN_841_CHECKLISTS.length, 8);
+  assert.equal(EXAM_PACER_PRESETS.length, 4);
+
+  assert.equal(inferSessionActivityType('张宇基础30讲 第2讲 视频网课'), 'lecture');
+  assert.equal(inferSessionActivityType('1000题 A组极限刷题'), 'practice');
+  assert.equal(inferSessionActivityType('真题盲做重练', 'standard'), 'blind_retest');
+
+  const heavyLecture = computeLecturePracticeRatio(
+    [
+      { subject: 'math1', planDate: '2027-01-02', actualSeconds: 5400, taskTitle: '张宇基础30讲听课' },
+      { subject: 'math1', planDate: '2027-01-02', actualSeconds: 2400, taskTitle: '1000题刷题' }
+    ],
+    7,
+    '2027-01-02'
+  );
+  assert.equal(heavyLecture.triggered, true);
+  assert.ok(heavyLecture.lectureShare > 0.4);
+
+  const healthyPractice = computeLecturePracticeRatio(
+    [
+      { subject: 'math1', planDate: '2027-01-02', actualSeconds: 1800, taskTitle: '张宇基础30讲听课' },
+      { subject: 'math1', planDate: '2027-01-02', actualSeconds: 7200, taskTitle: '1000题刷题' }
+    ],
+    7,
+    '2027-01-02'
+  );
+  assert.equal(healthyPractice.triggered, false);
+
+  const matched = match841Checklist('第11章 复合轮系与周转轮系传动比');
+  assert.equal(matched.id, 'chk-841-ch11');
+
+  const heatmap = computeWeaknessHeatmap(
+    [
+      { subject: 'mech841', bookRef: '孙桓第2章', coreInsight: '虚约束与复合铰链漏判', masteryLevel: 'forgot' },
+      { subject: 'math1', bookRef: '张宇1000题', coreInsight: '泰勒展开求极限', masteryLevel: 'fuzzy' }
+    ],
+    [{ subject: 'mech841', taskTitle: '第10章 齿轮根切计算刷题', actualSeconds: 3600 }]
+  );
+  assert.equal(heatmap.find((t) => t.id === 'hm-841-ch2').status, 'red');
+  assert.equal(heatmap.find((t) => t.id === 'hm-m1-limit').status, 'yellow');
+  assert.equal(heatmap.find((t) => t.id === 'hm-841-ch10').status, 'green');
+
+  const checkup = buildWeeklyScoreCheckup({
+    asOfDate: '2027-01-02',
+    sessions: [
+      { subject: 'math1', planDate: '2027-01-02', actualSeconds: 5400, taskTitle: '张宇基础30讲听课' },
+      { subject: 'mech841', planDate: '2027-01-02', actualSeconds: 3600, taskTitle: '841 轮系刷题' }
+    ],
+    mistakes: [
+      { subject: 'mech841', bookRef: '孙桓第2章', coreInsight: '虚约束漏判', errorCause: '审题漏条件', masteryLevel: 'forgot' }
+    ]
+  });
+  assert.equal(checkup.topErrorCause, '审题漏条件');
+  assert.ok(checkup.prompt.includes('西电机电 2028'));
 });

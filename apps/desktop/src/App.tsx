@@ -51,6 +51,9 @@ import { SettingsSheet } from './components/sheets/SettingsSheet';
 import { UpdateSheet } from './components/sheets/UpdateSheet';
 import { WorkspaceBindingSheet } from './components/sheets/WorkspaceBindingSheet';
 import { ActiveDrillSheet } from './components/sheets/ActiveDrillSheet';
+import { ExamPacerSheet } from './components/sheets/ExamPacerSheet';
+import { StuckTimerSheet } from './components/sheets/StuckTimerSheet';
+import { FeynmanSheet } from './components/sheets/FeynmanSheet';
 import { IOS_SPRING } from './lib/motion';
 
 function getDiurnalBucket(): { key: 'morning' | 'afternoon' | 'night'; label: string } {
@@ -131,7 +134,7 @@ export function App() {
   );
 
   const diurnal = useMemo(() => getDiurnalBucket(), []);
-  const { dayPlan, dayStatus, lag, shelvedGap, mathGuard } = computeDashboardMetrics(store);
+  const { dayPlan, dayStatus, lag, shelvedGap, mathGuard, lecturePractice } = computeDashboardMetrics(store);
 
   // Listen to real-time Windows 11 OS Dark/Light Theme changes + Browser Fullscreen changes
   useEffect(() => {
@@ -557,6 +560,7 @@ export function App() {
             lagAlerts={lag.alerts}
             shelvedGap={shelvedGap}
             mathGuard={mathGuard}
+            lecturePractice={lecturePractice}
             diurnalLabel={diurnal.label}
           />
         )}
@@ -583,6 +587,9 @@ export function App() {
       <UpdateSheet />
       <WorkspaceBindingSheet />
       <ActiveDrillSheet />
+      <ExamPacerSheet />
+      <StuckTimerSheet />
+      <FeynmanSheet />
 
       {/* Whisper-quiet Floating Toast */}
       <AnimatePresence>

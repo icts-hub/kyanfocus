@@ -40,11 +40,13 @@ class KyanAccessibilityService : AccessibilityService() {
             return
         }
 
-        // All-Day Entertainment App Daily Quota Guard (even when user never manually started a timer!)
+        // All-Day Entertainment App Daily Quota / 3-Card Quiz Pre-Gate Guard
         if (app == null) return
-        val limitMins = app.repository.settings.value.dailyEntertainmentQuotaMinutes
-        if (limitMins <= 0) return
+        val cfg = app.repository.settings.value
+        val limitMins = cfg.dailyEntertainmentQuotaMinutes
+        if (limitMins <= 0 && !cfg.entertainmentQuizGate) return
         if (!DailyQuotaMonitor.isDistractingPackage(pkg)) return
+        if (DailyQuotaMonitor.hasActiveGracePass()) return
         if (now - lastQuotaCheckMs < 8_000L) return
         lastQuotaCheckMs = now
 
@@ -53,14 +55,27 @@ class KyanAccessibilityService : AccessibilityService() {
         }
         if (allCoreDone || app.repository.isCurrentlyShelved()) return
 
-        val quota = DailyQuotaMonitor.queryTodayStatus(this, limitMins)
-        if (quota.exceeded) {
+        if (limitMins > 0) {
+            val quota = DailyQuotaMonitor.queryTodayStatus(this, limitMins)
+            if (quota.exceeded) {
+                FocusLockManager.activateLock(
+                    context = this,
+                    origin = "daily_quota",
+                    subject = SubjectCode.MATH1,
+                    taskTitle = "娱乐限额已满 (${quota.usedMinutes}/${quota.limitMinutes}m) · 回归学习",
+                    durationSeconds = 15 * 60
+                )
+                return
+            }
+        }
+
+        if (cfg.entertainmentQuizGate) {
             FocusLockManager.activateLock(
                 context = this,
-                origin = "daily_quota",
-                subject = SubjectCode.MATH1,
-                taskTitle = "娱乐限额已满 (${quota.usedMinutes}/${quota.limitMinutes}m) · 回归学习",
-                durationSeconds = 15 * 60
+                origin = "quiz_gate",
+                subject = SubjectCode.ENGLISH1,
+                taskTitle = "先过 3 张微卡 · 放行 10 分钟",
+                durationSeconds = 10 * 60
             )
         }
     }

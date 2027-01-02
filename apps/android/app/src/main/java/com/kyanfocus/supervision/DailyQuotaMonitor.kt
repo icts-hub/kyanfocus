@@ -38,6 +38,15 @@ object DailyQuotaMonitor {
         "com.qiyi.video"                   // 爱奇艺
     )
 
+    @Volatile
+    private var quizGraceUntilMs: Long = 0L
+
+    fun grantQuizGracePass(minutes: Int = 10) {
+        quizGraceUntilMs = System.currentTimeMillis() + minutes.coerceAtLeast(1) * 60_000L
+    }
+
+    fun hasActiveGracePass(): Boolean = System.currentTimeMillis() < quizGraceUntilMs
+
     fun isDistractingPackage(packageName: String?): Boolean {
         if (packageName.isNullOrBlank()) return false
         if (FocusLockManager.isPackageAllowedDuringLock(packageName)) return false

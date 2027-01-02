@@ -56,6 +56,7 @@ class KyanRepository(private val context: Context) {
 
     init {
         FocusLockManager.setUserAllowedPackages(_allowedLockPackages.value)
+        FocusLockManager.setDndAutoLinkEnabled(_settings.value.dndAutoLink)
     }
 
     fun toggleAllowedLockPackage(packageName: String) {
@@ -94,7 +95,11 @@ class KyanRepository(private val context: Context) {
             .putString(KEY_THEME, next.themeOverride)
             .putString(KEY_SHELVED_UNTIL, next.shelvedUntilDate)
             .putInt(KEY_DAILY_QUOTA_MINS, next.dailyEntertainmentQuotaMinutes)
+            .putBoolean(KEY_DND_AUTO_LINK, next.dndAutoLink)
+            .putBoolean(KEY_FACE_DOWN_LOCK, next.faceDownAutoLock)
+            .putBoolean(KEY_QUIZ_GATE, next.entertainmentQuizGate)
             .apply()
+        FocusLockManager.setDndAutoLinkEnabled(next.dndAutoLink)
         KyanFocusWidgetProvider.refreshAll(context)
         if (triggerSync) onLocalStateChanged?.invoke()
     }
@@ -443,7 +448,10 @@ class KyanRepository(private val context: Context) {
         otaMirrorPrefix = prefs.getString(KEY_OTA_MIRROR, "") ?: "",
         themeOverride = prefs.getString(KEY_THEME, "system") ?: "system",
         shelvedUntilDate = prefs.getString(KEY_SHELVED_UNTIL, "") ?: "",
-        dailyEntertainmentQuotaMinutes = prefs.getInt(KEY_DAILY_QUOTA_MINS, 30)
+        dailyEntertainmentQuotaMinutes = prefs.getInt(KEY_DAILY_QUOTA_MINS, 30),
+        dndAutoLink = prefs.getBoolean(KEY_DND_AUTO_LINK, false),
+        faceDownAutoLock = prefs.getBoolean(KEY_FACE_DOWN_LOCK, false),
+        entertainmentQuizGate = prefs.getBoolean(KEY_QUIZ_GATE, true)
     )
 
     private fun loadRingProgress(): Triple<Float, Float, Float> = Triple(
@@ -587,5 +595,8 @@ class KyanRepository(private val context: Context) {
         private const val KEY_WIDGET_INDEX = "widget_card_idx"
         private const val KEY_ALLOWED_LOCK_PKGS = "allowed_lock_pkgs"
         private const val KEY_DAILY_QUOTA_MINS = "daily_ent_quota_mins"
+        private const val KEY_DND_AUTO_LINK = "dnd_auto_link"
+        private const val KEY_FACE_DOWN_LOCK = "face_down_auto_lock"
+        private const val KEY_QUIZ_GATE = "entertainment_quiz_gate"
     }
 }

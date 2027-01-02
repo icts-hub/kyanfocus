@@ -332,3 +332,130 @@ export function decodeSyncPairingCode(
       };
     }
   | { ok: false; error: string };
+
+export type ErrorCause = '思路断层' | '审题漏条件' | '计算手滑' | '公式记混';
+export type SessionActivityType = 'practice' | 'lecture' | 'mock_exam' | 'blind_retest';
+
+export interface TrickyVocabEntry {
+  id: string;
+  word: string;
+  familiarMeaning: string;
+  examMeaning: string;
+  example: string;
+  logicTip: string;
+}
+
+export interface PitfallChecklist841 {
+  id: string;
+  chapter: string;
+  weightPct: number;
+  examMinutes: number;
+  keywords: readonly string[];
+  checks: readonly string[];
+}
+
+export interface ExamPacerSegment {
+  id: string;
+  label: string;
+  minutes: number;
+  tip: string;
+}
+
+export interface ExamPacerPreset {
+  id: string;
+  subject: SubjectCode;
+  title: string;
+  shortTitle: string;
+  totalMinutes: number;
+  totalScore: number;
+  segments: readonly ExamPacerSegment[];
+}
+
+export interface HeatmapTopicSpec {
+  id: string;
+  subject: SubjectCode;
+  branch: string;
+  title: string;
+  weightPct: number;
+  keywords: readonly string[];
+}
+
+export interface HeatmapTopicStatus extends HeatmapTopicSpec {
+  forgotCount: number;
+  fuzzyCount: number;
+  masteredCount: number;
+  practiceMinutes: number;
+  status: 'red' | 'yellow' | 'green' | 'untouched';
+}
+
+export interface LecturePracticeRatioResult {
+  windowDays: number;
+  lectureMinutes: number;
+  practiceMinutes: number;
+  totalMinutes: number;
+  lectureShare: number;
+  practiceShare: number;
+  practiceToLectureRatio: number;
+  triggered: boolean;
+  headline: string;
+}
+
+export const ERROR_CAUSE_OPTIONS: readonly ErrorCause[];
+export const ENGLISH1_TRICKY_VOCAB: readonly TrickyVocabEntry[];
+export const ENGLISH1_LOGIC_SIGNALS: readonly { category: string; signals: readonly string[] }[];
+export const XIDIAN_841_CHECKLISTS: readonly PitfallChecklist841[];
+export const EXAM_PACER_PRESETS: readonly ExamPacerPreset[];
+export const SYLLABUS_HEATMAP_TOPICS: readonly HeatmapTopicSpec[];
+
+export function inferSessionActivityType(taskTitle?: string, mode?: string): SessionActivityType;
+export function computeLecturePracticeRatio(
+  sessions?: Array<{
+    subject?: SubjectCode;
+    planDate?: string;
+    actualSeconds?: number;
+    taskTitle?: string;
+    mode?: string;
+    activityType?: SessionActivityType;
+  }>,
+  windowDays?: number,
+  asOfDate?: string | null
+): LecturePracticeRatioResult;
+export function match841Checklist(text?: string): PitfallChecklist841;
+export function computeWeaknessHeatmap(
+  mistakes?: Array<{
+    subject: SubjectCode;
+    bookRef?: string;
+    coreInsight?: string;
+    errorTags?: string[];
+    masteryLevel: MasteryLevel;
+    archived?: boolean;
+  }>,
+  sessions?: Array<{
+    subject: SubjectCode;
+    taskTitle?: string;
+    actualSeconds?: number;
+  }>,
+  mockResults?: Array<{
+    subject: SubjectCode;
+    title?: string;
+    weakNote?: string;
+  }>
+): HeatmapTopicStatus[];
+export function buildWeeklyScoreCheckup(params: {
+  asOfDate: string;
+  sessions?: Array<Record<string, unknown>>;
+  mistakes?: Array<Record<string, unknown>>;
+  mockResults?: Array<Record<string, unknown>>;
+  feynmanNotes?: Array<{ date: string; bullets: string[] }>;
+  energyLogs?: Array<{ date: string; sleepHours: number; energyScore: number }>;
+}): {
+  asOfDate: string;
+  subjectMins: Record<SubjectCode, number>;
+  mathSharePct: number;
+  lecturePractice: LecturePracticeRatioResult;
+  redTopics: HeatmapTopicStatus[];
+  yellowTopics: HeatmapTopicStatus[];
+  causeCounts: Record<ErrorCause, number>;
+  topErrorCause: string;
+  prompt: string;
+};

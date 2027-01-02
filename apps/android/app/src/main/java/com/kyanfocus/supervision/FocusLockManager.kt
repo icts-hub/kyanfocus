@@ -62,8 +62,18 @@ object FocusLockManager {
     @Volatile
     private var userAllowedPackages: Set<String> = DEFAULT_STUDY_PACKAGES
 
+    @Volatile
+    private var dndAutoLinkEnabled: Boolean = false
+
+    @Volatile
+    private var appContextRef: Context? = null
+
     fun setUserAllowedPackages(packages: Set<String>) {
         userAllowedPackages = packages
+    }
+
+    fun setDndAutoLinkEnabled(enabled: Boolean) {
+        dndAutoLinkEnabled = enabled
     }
 
     fun isPackageAllowedDuringLock(packageName: String?): Boolean {
@@ -81,6 +91,7 @@ object FocusLockManager {
         durationSeconds: Int,
         sessionId: String? = null
     ) {
+        appContextRef = context.applicationContext
         _state.value = FocusLockState(
             isLocked = true,
             origin = origin,
@@ -90,11 +101,36 @@ object FocusLockManager {
             sessionId = sessionId,
             blockedSwitchCount = 0
         )
+        if (origin != "quiz_gate") {
+            if (dndAutoLinkEnabled) {
+                MeizuFlymeHelper.setFocusDndEnabled(context, true)
+            }
+            AicyNotificationHelper.showOngoingFocus(
+                context = context,
+                subjectLabel = subject.displayName,
+                taskTitle = taskTitle,
+                remainingSeconds = durationSeconds.coerceAtLeast(60)
+            )
+        }
         launchLockScreen(context)
     }
 
-    fun releaseLock() {
+    fun releaseLock(completedNaturally: Boolean = false) {
+        val prev = _state.value
         _state.value = FocusLockState(isLocked = false)
+        val ctx = appContextRef ?: return
+        if (dndAutoLinkEnabled) {
+            MeizuFlymeHelper.setFocusDndEnabled(ctx, false)
+        }
+        AicyNotificationHelper.cancelOngoingFocus(ctx)
+        if (completedNaturally && prev.origin != "quiz_gate") {
+            AicyNotificationHelper.fireAicyPulse(
+                context = ctx,
+                title = "本轮专注已完成 · ${prev.subject.displayName}",
+                body = prev.taskTitle,
+                isWarning = false
+            )
+        }
     }
 
     fun recordBlockedSwitchAttempt() {
@@ -108,7 +144,7 @@ object FocusLockManager {
         val cur = _state.value
         if (!cur.isLocked) return
         if (cur.remainingSeconds <= 1) {
-            releaseLock()
+            releaseLock(completedNaturally = true)
         } else {
             _state.value = cur.copy(remainingSeconds = cur.remainingSeconds - 1)
         }

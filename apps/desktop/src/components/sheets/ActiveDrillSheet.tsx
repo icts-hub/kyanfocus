@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { motion } from 'framer-motion';
-import { Eye, Shuffle } from 'lucide-react';
+import { Eye, Shuffle, Timer } from 'lucide-react';
+import { match841Checklist } from '@scheduler';
 import { useKyanStore } from '../../store/useKyanStore';
 import { BottomSheet } from './BottomSheet';
 import { IOS_SPRING, TAP_FEEDBACK } from '../../lib/motion';
@@ -16,10 +17,20 @@ export function ActiveDrillSheet() {
   } = useKyanStore();
 
   const [revealed, setRevealed] = useState(false);
+  const [blindRemaining, setBlindRemaining] = useState<number | null>(null);
 
   useEffect(() => {
     setRevealed(false);
+    setBlindRemaining(null);
   }, [activeDrillCard?.id, activeSheet]);
+
+  useEffect(() => {
+    if (blindRemaining === null || blindRemaining <= 0) return;
+    const id = window.setInterval(() => {
+      setBlindRemaining((s) => (s && s > 1 ? s - 1 : 0));
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [blindRemaining]);
 
   useEffect(() => {
     if (activeSheet === 'drill' && !activeDrillCard) {
@@ -28,11 +39,24 @@ export function ActiveDrillSheet() {
   }, [activeSheet, activeDrillCard, triggerActiveDrill]);
 
   const card = activeDrillCard;
+  const checklist841 = useMemo(
+    () => (card?.subject === 'mech841' ? match841Checklist(`${card.title} ${card.answer}`) : null),
+    [card]
+  );
+
+  const kindLabel =
+    card?.kind === 'mistake'
+      ? '错题抽背'
+      : card?.kind === 'vocab'
+      ? '熟词僻义'
+      : card?.kind === 'feynman'
+      ? '昨日费曼'
+      : '公式抽背';
 
   return (
     <BottomSheet
       open={activeSheet === 'drill'}
-      title={card ? `${card.kind === 'mistake' ? '错题抽背' : '公式抽背'} · ${card.subjectLabel}` : '主动抽背'}
+      title={card ? `${kindLabel} · ${card.subjectLabel}` : '主动抽背'}
       onClose={() => {
         dismissActiveDrill();
         closeSheet();
@@ -41,8 +65,30 @@ export function ActiveDrillSheet() {
       {card && (
         <div className="flex flex-col gap-4">
           <div className="kf-surface-card flex flex-col gap-2.5 p-4">
-            <div className="text-[13px] font-semibold" style={{ color: 'var(--kf-text-primary)' }}>
-              {card.title}
+            <div className="flex items-center justify-between gap-2">
+              <div className="text-[13px] font-semibold" style={{ color: 'var(--kf-text-primary)' }}>
+                {card.title}
+              </div>
+              {!revealed && (
+                <button
+                  type="button"
+                  onClick={() => setBlindRemaining(blindRemaining === null ? 360 : null)}
+                  className="kf-tabular flex shrink-0 items-center gap-1 rounded-full px-2.5 py-1 text-[11px]"
+                  style={{
+                    background:
+                      blindRemaining !== null ? 'rgba(0, 122, 255, 0.12)' : 'var(--kf-fill-control)',
+                    color:
+                      blindRemaining !== null ? 'var(--kf-accent-blue)' : 'var(--kf-text-secondary)'
+                  }}
+                >
+                  <Timer className="h-3 w-3" />
+                  <span>
+                    {blindRemaining !== null
+                      ? `${String(Math.floor(blindRemaining / 60)).padStart(2, '0')}:${String(blindRemaining % 60).padStart(2, '0')}`
+                      : '6m 盲做'}
+                  </span>
+                </button>
+              )}
             </div>
             {card.imageDataUrl && (
               <img
@@ -55,6 +101,22 @@ export function ActiveDrillSheet() {
               {card.prompt}
             </div>
           </div>
+
+          {checklist841 && !revealed && (
+            <div
+              className="rounded-[12px] px-3.5 py-2.5 text-[12px]"
+              style={{ background: 'var(--kf-fill-control)', color: 'var(--kf-text-secondary)' }}
+            >
+              <div className="mb-1 font-medium" style={{ color: 'var(--kf-text-primary)' }}>
+                {checklist841.chapter} · 避坑核对
+              </div>
+              {checklist841.checks.slice(0, 2).map((c, idx) => (
+                <div key={idx} className="leading-snug">
+                  · {c}
+                </div>
+              ))}
+            </div>
+          )}
 
           {revealed ? (
             <>

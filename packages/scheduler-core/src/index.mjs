@@ -37,3 +37,16 @@ export {
   encodeSyncPairingCode,
   decodeSyncPairingCode
 } from './syllabusImporter.mjs';
+export {
+  ERROR_CAUSE_OPTIONS,
+  ENGLISH1_TRICKY_VOCAB,
+  ENGLISH1_LOGIC_SIGNALS,
+  XIDIAN_841_CHECKLISTS,
+  EXAM_PACER_PRESETS,
+  SYLLABUS_HEATMAP_TOPICS,
+  inferSessionActivityType,
+  computeLecturePracticeRatio,
+  match841Checklist,
+  computeWeaknessHeatmap,
+  buildWeeklyScoreCheckup
+} from './examBanks.mjs';

@@ -32,13 +32,16 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kyanfocus.BuildConfig
+import com.kyanfocus.KyanFocusApplication
 import com.kyanfocus.data.GitHubSyncClient
 import com.kyanfocus.data.KyanRepository
 import com.kyanfocus.data.SupabaseRealtimeClient
 import com.kyanfocus.domain.PlanImporter
 import com.kyanfocus.domain.SubjectCode
+import com.kyanfocus.supervision.AicyNotificationHelper
 import com.kyanfocus.supervision.DailyQuotaMonitor
 import com.kyanfocus.supervision.FocusLockManager
+import com.kyanfocus.supervision.MeizuFlymeHelper
 import com.kyanfocus.supervision.RealtimeSyncForegroundService
 import com.kyanfocus.supervision.UsageStatsHelper
 import com.kyanfocus.ui.components.KyanGroupedCard
@@ -211,6 +214,128 @@ fun SupervisionSettingsScreen(
                             modifier = Modifier.weight(1f)
                         )
                     }
+                }
+                Spacer(Modifier.height(10.dp))
+                KyanHairline()
+                Spacer(Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "打开娱乐 App 先过 3 张微卡",
+                        fontSize = 13.sp,
+                        color = colors.textPrimary,
+                        modifier = Modifier.weight(1f)
+                    )
+                    KyanSpringPillButton(
+                        text = if (settings.entertainmentQuizGate) "已开启" else "已关闭",
+                        primary = settings.entertainmentQuizGate,
+                        onClick = {
+                            repository.updateSettings(
+                                settings.copy(entertainmentQuizGate = !settings.entertainmentQuizGate)
+                            )
+                        }
+                    )
+                }
+            }
+        }
+
+        // 2.5 Meizu 21 / Flyme AIOS System-Level Hardware & OS Deep Adaptation
+        item {
+            val dndGranted = MeizuFlymeHelper.hasDndAccess(context)
+            KyanGroupedCard(padding = PaddingValues(16.dp)) {
+                Text(
+                    text = if (MeizuFlymeHelper.isMeizuDevice()) "魅族 21 · Flyme 系统级适配" else "系统硬件深适配（Flyme / OLED / DND）",
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.textPrimary
+                )
+                Spacer(Modifier.height(10.dp))
+
+                // DND Auto-Link
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "锁机自动开系统勿扰 (DND)",
+                        fontSize = 13.sp,
+                        color = colors.textPrimary,
+                        modifier = Modifier.weight(1f)
+                    )
+                    KyanSpringPillButton(
+                        text = if (!dndGranted) "去授权" else if (settings.dndAutoLink) "已开启" else "未开启",
+                        primary = dndGranted && settings.dndAutoLink,
+                        onClick = {
+                            if (!dndGranted) {
+                                MeizuFlymeHelper.openDndPolicySettings(context)
+                            } else {
+                                repository.updateSettings(settings.copy(dndAutoLink = !settings.dndAutoLink))
+                            }
+                        }
+                    )
+                }
+
+                Spacer(Modifier.height(8.dp))
+                KyanHairline()
+                Spacer(Modifier.height(8.dp))
+
+                // Face-Down Desk Auto-Focus Lock
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "倒扣桌面 2 秒自动锁机",
+                        fontSize = 13.sp,
+                        color = colors.textPrimary,
+                        modifier = Modifier.weight(1f)
+                    )
+                    KyanSpringPillButton(
+                        text = if (settings.faceDownAutoLock) "已开启" else "未开启",
+                        primary = settings.faceDownAutoLock,
+                        onClick = {
+                            val nextVal = !settings.faceDownAutoLock
+                            repository.updateSettings(settings.copy(faceDownAutoLock = nextVal))
+                            (context.applicationContext as? KyanFocusApplication)?.syncFaceDownSensor(nextVal)
+                        }
+                    )
+                }
+
+                Spacer(Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    KyanSpringPillButton(
+                        text = "Flyme 保活",
+                        primary = false,
+                        onClick = { MeizuFlymeHelper.openFlymeKeepAliveSettings(context) },
+                        modifier = Modifier.weight(1f)
+                    )
+                    KyanSpringPillButton(
+                        text = "Aicy 光环通道",
+                        primary = false,
+                        onClick = { MeizuFlymeHelper.openAicyRingChannelSettings(context) },
+                        modifier = Modifier.weight(1f)
+                    )
+                    KyanSpringPillButton(
+                        text = "试闪光环",
+                        primary = false,
+                        onClick = {
+                            KyanHaptics.taskComplete(context)
+                            AicyNotificationHelper.fireAicyPulse(
+                                context = context,
+                                title = "KyanFocus · Aicy 灵动光环测试",
+                                body = "熄屏倒扣时将通过背部光环提示专注完成"
+                            )
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
                 }
             }
         }

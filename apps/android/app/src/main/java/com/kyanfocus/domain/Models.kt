@@ -97,7 +97,10 @@ data class SyncSettings(
     val otaMirrorPrefix: String = "",
     val themeOverride: String = "system", // "system" | "light" | "dark"
     val shelvedUntilDate: String = "",
-    val dailyEntertainmentQuotaMinutes: Int = 30 // 0 = disabled
+    val dailyEntertainmentQuotaMinutes: Int = 30, // 0 = disabled
+    val dndAutoLink: Boolean = false,
+    val faceDownAutoLock: Boolean = false,
+    val entertainmentQuizGate: Boolean = true
 ) {
     fun isGitHubSyncReady(): Boolean =
         githubRepo.trim().contains("/") && githubToken.trim().length >= 8
@@ -202,6 +205,13 @@ object KaoyanCalendar {
             label = "外语 / 英语 · 长难句与逻辑精析",
             shortLabel = "英语 · 长难句精析",
             prompt = "我正在精刷考研英语真题。请划出句子主干并分层标出所有从句，指出高频熟词僻义与逻辑信号词，若含选项请逐项拆解干扰项设坑逻辑。"
+        ),
+        AiScenarioPreset(
+            id = "handwriting_audit",
+            subject = SubjectCode.MATH1,
+            label = "草稿纸 · 逐行纠错批改",
+            shortLabel = "草稿逐行批改",
+            prompt = "请逐行检查我拍的手写草稿推导或 841 作图过程：严禁直接重算整题或给最终答案，只指出从第几行开始逻辑、符号、公式或画图出错，并归类错因（思路断层/审题漏条件/计算手滑/公式记混）。"
         )
     )
 }

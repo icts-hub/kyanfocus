@@ -1,5 +1,6 @@
 package com.kyanfocus
 
+import com.kyanfocus.domain.ExamBanksMobile
 import com.kyanfocus.domain.KaoyanCalendar
 import com.kyanfocus.domain.MasteryLevel
 import com.kyanfocus.domain.MistakeCard
@@ -132,5 +133,26 @@ class KaoyanCalendarTest {
         assertNotNull(decodedV1)
         assertEquals("https://legacy.supabase.co", decodedV1?.supabaseUrl)
         assertEquals("legacy-uid", decodedV1?.userId)
+    }
+
+    @Test
+    fun examBanksMobileHasVerifiedTrickyVocabAndQuizDeck() {
+        assertEquals(20, ExamBanksMobile.ENGLISH1_TRICKY_CARDS.size)
+        assertEquals(9, ExamBanksMobile.CORE_FORMULA_CARDS.size)
+        assertEquals(4, ExamBanksMobile.PITFALLS_841.size)
+        assertEquals(3, ExamBanksMobile.PACER_PRESETS.size)
+        assertEquals(4, KaoyanCalendar.AI_SCENARIOS.size)
+
+        val due = listOf(
+            MistakeCard(
+                id = "m-due-1",
+                subject = SubjectCode.MECH841,
+                bookRef = "孙桓第11章",
+                coreInsight = "圆锥齿轮画箭头定号"
+            )
+        )
+        val deck = ExamBanksMobile.buildQuizDeck(due)
+        assertTrue(deck.size >= 3)
+        assertEquals("m-due-1", deck.first().id)
     }
 }

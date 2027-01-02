@@ -27,6 +27,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.sp
 import com.kyanfocus.data.GitHubSyncClient
@@ -35,6 +36,7 @@ import com.kyanfocus.data.SupabaseRealtimeClient
 import com.kyanfocus.domain.OtaManifest
 import com.kyanfocus.ota.AndroidOtaUpdater
 import com.kyanfocus.ota.OtaCheckResult
+import com.kyanfocus.ui.components.FlymeSmallWindowHud
 import com.kyanfocus.ui.components.KyanHaptics
 import com.kyanfocus.ui.screens.MistakesAiScreen
 import com.kyanfocus.ui.screens.SupervisionSettingsScreen
@@ -52,7 +54,8 @@ fun KyanFocusApp(
     incomingSharedImageUri: Uri?,
     onConsumedSharedImage: () -> Unit,
     incomingSharedText: String? = null,
-    onConsumedSharedText: () -> Unit = {}
+    onConsumedSharedText: () -> Unit = {},
+    isMultiWindowMode: Boolean = false
 ) {
     val settings by repository.settings.collectAsState()
     val githubStatus by gitHubSyncClient.connectionState.collectAsState()
@@ -68,7 +71,11 @@ fun KyanFocusApp(
     KyanFocusTheme(darkTheme = darkTheme) {
         val colors = LocalKyanColors.current
         val context = LocalContext.current
+        val config = LocalConfiguration.current
+        val isFlymeSmallWindow =
+            isMultiWindowMode && (config.screenWidthDp < 370 || config.screenHeightDp < 540)
         var selectedTab by remember { mutableIntStateOf(0) }
+        var forceFullTabsInSmallWindow by remember { mutableStateOf(false) }
         var showOtaSheet by remember { mutableStateOf(false) }
         var showPlanImportSheet by remember { mutableStateOf(false) }
         var pendingOtaManifest by remember { mutableStateOf<OtaManifest?>(null) }
@@ -77,7 +84,13 @@ fun KyanFocusApp(
         LaunchedEffect(incomingSharedImageUri, incomingSharedText) {
             if (incomingSharedImageUri != null || !incomingSharedText.isNullOrBlank()) {
                 selectedTab = 1
+                forceFullTabsInSmallWindow = true
             }
+        }
+
+        // Reset override when leaving Flyme small window
+        LaunchedEffect(isFlymeSmallWindow) {
+            if (!isFlymeSmallWindow) forceFullTabsInSmallWindow = false
         }
 
         // Silent startup Android APK OTA check
@@ -89,6 +102,17 @@ fun KyanFocusApp(
                 }
                 else -> Unit
             }
+        }
+
+        if (isFlymeSmallWindow && !forceFullTabsInSmallWindow) {
+            FlymeSmallWindowHud(
+                repository = repository,
+                onJumpToAiCapture = {
+                    selectedTab = 1
+                    forceFullTabsInSmallWindow = true
+                }
+            )
+            return@KyanFocusTheme
         }
 
         val navItems = listOf(

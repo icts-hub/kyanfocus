@@ -1,6 +1,7 @@
 package com.kyanfocus
 
 import android.content.Intent
+import android.content.res.Configuration
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -16,10 +17,12 @@ class MainActivity : ComponentActivity() {
 
     private var sharedImageUri by mutableStateOf<Uri?>(null)
     private var sharedText by mutableStateOf<String?>(null)
+    private var isMultiWindow by mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        isMultiWindow = isInMultiWindowMode
         extractSharedContent(intent)
 
         val app = application as KyanFocusApplication
@@ -31,14 +34,21 @@ class MainActivity : ComponentActivity() {
                 incomingSharedImageUri = sharedImageUri,
                 onConsumedSharedImage = { sharedImageUri = null },
                 incomingSharedText = sharedText,
-                onConsumedSharedText = { sharedText = null }
+                onConsumedSharedText = { sharedText = null },
+                isMultiWindowMode = isMultiWindow
             )
         }
     }
 
     override fun onResume() {
         super.onResume()
+        isMultiWindow = isInMultiWindowMode
         (application as? KyanFocusApplication)?.onAppForegrounded()
+    }
+
+    override fun onMultiWindowModeChanged(isInMultiWindowMode: Boolean, newConfig: Configuration) {
+        super.onMultiWindowModeChanged(isInMultiWindowMode, newConfig)
+        isMultiWindow = isInMultiWindowMode
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -47,17 +57,29 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun extractSharedContent(intent: Intent?) {
-        if (intent?.action != Intent.ACTION_SEND) return
-        val type = intent.type ?: return
-        if (type.startsWith("image/")) {
-            sharedImageUri = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
-            } else {
-                @Suppress("DEPRECATION")
-                intent.getParcelableExtra(Intent.EXTRA_STREAM)
+        if (intent == null) return
+        when (intent.action) {
+            Intent.ACTION_PROCESS_TEXT -> {
+                val selected = intent.getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT)
+                    ?.toString()
+                    ?.trim()
+                if (!selected.isNullOrBlank()) {
+                    sharedText = selected
+                }
             }
-        } else if (type == "text/plain") {
-            sharedText = intent.getStringExtra(Intent.EXTRA_TEXT)?.trim()?.takeIf { it.isNotBlank() }
+            Intent.ACTION_SEND -> {
+                val type = intent.type ?: return
+                if (type.startsWith("image/")) {
+                    sharedImageUri = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
+                    } else {
+                        @Suppress("DEPRECATION")
+                        intent.getParcelableExtra(Intent.EXTRA_STREAM)
+                    }
+                } else if (type == "text/plain") {
+                    sharedText = intent.getStringExtra(Intent.EXTRA_TEXT)?.trim()?.takeIf { it.isNotBlank() }
+                }
+            }
         }
     }
 }

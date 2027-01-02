@@ -5,4 +5,5 @@
     <string name="accessibility_service_description">仅在专注锁机激活期间检测切出至非白名单应用，并立即拉回极简时钟锁屏，不收集任何键盘输入或隐私内容。</string>
     <string name="widget_name">KyanFocus 三环与错题速刷</string>
     <string name="qs_tile_label">KyanFocus 专注</string>
+    <string name="process_text_label">KyanFocus 拆解/收词</string>
 </resources>

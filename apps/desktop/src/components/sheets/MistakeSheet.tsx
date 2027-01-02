@@ -1,11 +1,17 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { motion } from 'framer-motion';
-import type { MasteryLevel, SubjectCode } from '@scheduler';
+import {
+  ERROR_CAUSE_OPTIONS,
+  match841Checklist,
+  type ErrorCause,
+  type MasteryLevel,
+  type SubjectCode
+} from '@scheduler';
 import { useKyanStore } from '../../store/useKyanStore';
 import { BottomSheet } from './BottomSheet';
 import { IOS_SPRING, TAP_FEEDBACK } from '../../lib/motion';
 
-const ERROR_TAG_PRESETS = ['前提条件遗漏', '计算失误', '虚约束漏判', '概念混淆', '思路卡壳'];
+const ERROR_TAG_PRESETS = ['前提条件遗漏', '虚约束漏判', '正负号反向', '积分换元', '概念混淆'];
 
 export function MistakeSheet() {
   const { activeSheet, closeSheet, draftMistakeImage, draftMistakePrefill, addMistakeCard, getSubjectNames } =
@@ -18,9 +24,15 @@ export function MistakeSheet() {
   const [pageNo, setPageNo] = useState('');
   const [questionNo, setQuestionNo] = useState('');
   const [coreInsight, setCoreInsight] = useState('');
-  const [selectedTags, setSelectedTags] = useState<string[]>(['思路卡壳']);
+  const [errorCause, setErrorCause] = useState<ErrorCause>('思路断层');
+  const [selectedTags, setSelectedTags] = useState<string[]>([]);
   const [mastery, setMastery] = useState<MasteryLevel>('forgot');
   const [imageDataUrl, setImageDataUrl] = useState<string | null>(null);
+
+  const checklist841 = useMemo(
+    () => (subject === 'mech841' ? match841Checklist(`${bookRef} ${coreInsight}`) : null),
+    [subject, bookRef, coreInsight]
+  );
 
   useEffect(() => {
     if (!open) return;
@@ -48,7 +60,8 @@ export function MistakeSheet() {
       questionNo: questionNo.trim() || null,
       imageDataUrl,
       coreInsight: coreInsight.trim(),
-      errorTags: selectedTags,
+      errorCause,
+      errorTags: Array.from(new Set([errorCause, ...selectedTags])),
       masteryLevel: mastery
     });
   };
@@ -133,6 +146,24 @@ export function MistakeSheet() {
             style={{ background: 'var(--kf-fill-control)', color: 'var(--kf-text-primary)' }}
           />
 
+          <div className="grid grid-cols-4 gap-1.5">
+            {ERROR_CAUSE_OPTIONS.map((cause) => (
+              <button
+                key={cause}
+                type="button"
+                onClick={() => setErrorCause(cause)}
+                className="rounded-full py-1 text-[11px]"
+                style={
+                  errorCause === cause
+                    ? { background: 'rgba(0, 122, 255, 0.12)', color: 'var(--kf-accent-blue)', fontWeight: 500 }
+                    : { background: 'var(--kf-fill-control)', color: 'var(--kf-text-secondary)' }
+                }
+              >
+                {cause}
+              </button>
+            ))}
+          </div>
+
           <div className="flex flex-wrap gap-1.5">
             {ERROR_TAG_PRESETS.map((tag) => {
               const active = selectedTags.includes(tag);
@@ -153,6 +184,22 @@ export function MistakeSheet() {
               );
             })}
           </div>
+
+          {checklist841 && (
+            <div
+              className="rounded-[10px] px-3 py-2 text-[11px]"
+              style={{ background: 'var(--kf-fill-control)', color: 'var(--kf-text-secondary)' }}
+            >
+              <div className="font-medium" style={{ color: 'var(--kf-text-primary)' }}>
+                {checklist841.chapter} · 易错核对
+              </div>
+              {checklist841.checks.slice(0, 2).map((c, idx) => (
+                <div key={idx} className="mt-0.5 leading-snug">
+                  · {c}
+                </div>
+              ))}
+            </div>
+          )}
         </div>
 
         {/* Unified Monochrome 3-Tier Mastery Feedback */}

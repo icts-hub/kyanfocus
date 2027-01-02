@@ -13,17 +13,22 @@ import {
   checkMathRatioGuardrail,
   scheduleNextMistakeReview,
   BUILTIN_FORMULA_CARDS,
+  ENGLISH1_TRICKY_VOCAB,
+  inferSessionActivityType,
+  computeLecturePracticeRatio,
   evaluateLowFrictionTrigger,
   parseImportedSyllabus,
   validateAndNormalizeSyllabus,
   addDays,
   diffDays,
   type DailyPlan,
+  type ErrorCause,
   type FullSchedule,
   type MasteryLevel,
   type OverloadMode,
   type RolloverStrategy,
   type ScheduledTask,
+  type SessionActivityType,
   type ShelvedRange,
   type SubjectCode,
   type SyllabusDocument
@@ -82,6 +87,7 @@ export interface FocusSessionRecord {
   planDate: string;
   subject: SubjectCode;
   mode: 'standard' | 'micro_start_10m' | 'mock_exam';
+  activityType?: SessionActivityType;
   plannedMinutes: number;
   actualSeconds: number;
   status: 'active' | 'paused' | 'completed' | 'abandoned';
@@ -100,6 +106,7 @@ export interface MistakeItem {
   questionNo?: string | null;
   imageDataUrl?: string | null;
   coreInsight: string;
+  errorCause?: ErrorCause;
   errorTags: string[];
   masteryLevel: MasteryLevel;
   intervalStep: number;
@@ -108,6 +115,39 @@ export interface MistakeItem {
   lastReviewedDate?: string | null;
   nextReviewDate: string;
   archived: boolean;
+}
+
+export interface ContextVocabItem {
+  id: string;
+  word: string;
+  familiarMeaning: string;
+  examMeaning: string;
+  example: string;
+  logicTip: string;
+  masteryLevel: MasteryLevel;
+  intervalStep: number;
+  intervalDays: number;
+  reviewCount: number;
+  lastReviewedDate?: string | null;
+  nextReviewDate: string;
+}
+
+export interface FeynmanNoteEntry {
+  date: string;
+  bullets: [string, string, string];
+  reviewedNextDay?: boolean;
+}
+
+export interface MockExamRecord {
+  id: string;
+  date: string;
+  presetId: string;
+  subject: SubjectCode;
+  title: string;
+  score: number;
+  totalScore: number;
+  overtimeMinutes: number;
+  weakNote: string;
 }
 
 export interface ThoughtItem {
@@ -157,6 +197,7 @@ export interface ActiveFocusState {
   taskTitle: string;
   subject: SubjectCode;
   mode: 'standard' | 'micro_start_10m' | 'mock_exam';
+  activityType: SessionActivityType;
   plannedSeconds: number;
   elapsedSeconds: number;
   paused: boolean;
@@ -203,6 +244,11 @@ interface KyanStoreState {
   thoughts: ThoughtItem[];
   energyLogs: EnergyLogEntry[];
 
+  // v2.1 Kaoyan Exam-Efficiency Engine
+  contextVocabCards: ContextVocabItem[];
+  feynmanNotes: FeynmanNoteEntry[];
+  mockExamLogs: MockExamRecord[];
+
   // Modals & Sheets
   spotlightOpen: boolean;
   activeSheet:
@@ -216,7 +262,10 @@ interface KyanStoreState {
     | 'settings'
     | 'update'
     | 'workspace'
-    | 'drill';
+    | 'drill'
+    | 'pacer'
+    | 'stuck'
+    | 'feynman';
   draftMistakeImage: string | null;
   draftMistakePrefill: Partial<MistakeItem> | null;
   draftBindingTarget: { subject: SubjectCode; unitKey?: string; taskTitle?: string } | null;
@@ -284,7 +333,14 @@ interface KyanStoreState {
   resumeEarlyFromDate: (resumeDate: string) => void;
 
   // Focus & Dynamic Island Actions
-  startFocus: (params: { taskId?: string | null; title: string; subject: SubjectCode; minutes: number; mode?: 'standard' | 'micro_start_10m' | 'mock_exam' }) => void;
+  startFocus: (params: {
+    taskId?: string | null;
+    title: string;
+    subject: SubjectCode;
+    minutes: number;
+    mode?: 'standard' | 'micro_start_10m' | 'mock_exam';
+    activityType?: SessionActivityType;
+  }) => void;
   tickFocusSecond: () => void;
   togglePauseFocus: () => void;
   finishFocus: (interrupted?: boolean, abandonReason?: string) => void;
@@ -333,8 +389,24 @@ interface KyanStoreState {
   setClipboardWatchEnabled: (enabled: boolean) => void;
   setAutoDrillMinutes: (minutes: number) => void;
   triggerActiveDrill: (preferSubject?: SubjectCode, openSheetInMain?: boolean) => ActiveRecallCardPayload | null;
-  gradeActiveDrill: (cardId: string, kind: 'mistake' | 'formula', mastery: MasteryLevel) => void;
+  gradeActiveDrill: (
+    cardId: string,
+    kind: 'mistake' | 'formula' | 'vocab' | 'feynman',
+    mastery: MasteryLevel
+  ) => void;
   dismissActiveDrill: () => void;
+
+  // v2.1 Actions: Tricky Context Vocab, Feynman 60s Wrap-Up & Exam-Room Mock Pacer
+  addContextVocabCard: (entry: {
+    word: string;
+    familiarMeaning?: string;
+    examMeaning: string;
+    example: string;
+    logicTip?: string;
+  }) => void;
+  reviewContextVocabCard: (id: string, mastery: MasteryLevel) => void;
+  saveFeynmanNote: (bullets: [string, string, string]) => void;
+  addMockExamLog: (entry: Omit<MockExamRecord, 'id'>) => void;
 }
 
 export function getRealTodayIso(): string {
@@ -623,6 +695,21 @@ const INITIAL_ENERGY: EnergyLogEntry[] = [
   }
 ];
 
+function buildInitialVocabCards(): ContextVocabItem[] {
+  const today = getRealTodayIso();
+  return ENGLISH1_TRICKY_VOCAB.map((entry, idx) => ({
+    ...entry,
+    masteryLevel: 'fuzzy',
+    intervalStep: 0,
+    intervalDays: 1,
+    reviewCount: 0,
+    lastReviewedDate: null,
+    nextReviewDate: idx < 4 ? today : addDays(today, Math.floor(idx / 4))
+  }));
+}
+
+const INITIAL_CONTEXT_VOCAB: ContextVocabItem[] = buildInitialVocabCards();
+
 export const useKyanStore = create<KyanStoreState>()(
   persist(
     (set, get) => ({
@@ -655,6 +742,9 @@ export const useKyanStore = create<KyanStoreState>()(
       mistakes: INITIAL_MISTAKES,
       thoughts: INITIAL_THOUGHTS,
       energyLogs: INITIAL_ENERGY,
+      contextVocabCards: INITIAL_CONTEXT_VOCAB,
+      feynmanNotes: [],
+      mockExamLogs: [],
 
       spotlightOpen: false,
       activeSheet: null,
@@ -1302,10 +1392,11 @@ export const useKyanStore = create<KyanStoreState>()(
         void get().pushCloudPlanSnapshot();
       },
 
-      startFocus: ({ taskId = null, title, subject, minutes, mode = 'standard' }) => {
+      startFocus: ({ taskId = null, title, subject, minutes, mode = 'standard', activityType }) => {
         const sessionId = uid('fs');
         const startedAt = new Date().toISOString();
         const planDate = get().selectedDate;
+        const resolvedActivity = activityType ?? inferSessionActivityType(title, mode);
 
         // Optimistic UI: zero spinner, instant start!
         set({
@@ -1315,6 +1406,7 @@ export const useKyanStore = create<KyanStoreState>()(
             taskTitle: title,
             subject,
             mode,
+            activityType: resolvedActivity,
             plannedSeconds: Math.max(60, Math.round(minutes * 60)),
             elapsedSeconds: 0,
             paused: false,
@@ -1412,6 +1504,7 @@ export const useKyanStore = create<KyanStoreState>()(
           planDate: s.selectedDate,
           subject: af.subject,
           mode: af.mode,
+          activityType: af.activityType ?? inferSessionActivityType(af.taskTitle, af.mode),
           plannedMinutes: Math.round(af.plannedSeconds / 60),
           actualSeconds: af.elapsedSeconds,
           status: interrupted ? 'abandoned' : 'completed',
@@ -1989,6 +2082,11 @@ export const useKyanStore = create<KyanStoreState>()(
         const today = s.selectedDate;
         const currentId = s.activeDrillCard?.id;
 
+        // 0. Morning priority: yesterday's unreviewed 60s Feynman bullets
+        const pendingFeynman = s.feynmanNotes.find(
+          (f) => f.date < today && !f.reviewedNextDay && `feynman-${f.date}` !== currentId
+        );
+
         // 1. Prioritize due Ebbinghaus mistake cards
         const duePool = s.mistakes.filter(
           (m) => !m.archived && m.nextReviewDate <= today && m.id !== currentId
@@ -1997,8 +2095,28 @@ export const useKyanStore = create<KyanStoreState>()(
           ? duePool.find((m) => m.subject === preferSubject) ?? duePool[0]
           : duePool[0];
 
+        // 2. Due English-1 tricky context vocab cards
+        const dueVocabPool = s.contextVocabCards.filter(
+          (v) => v.nextReviewDate <= today && v.id !== currentId
+        );
+
         let card: ActiveRecallCardPayload | null = null;
-        if (preferredDue) {
+        if (pendingFeynman && !preferSubject) {
+          card = {
+            id: `feynman-${pendingFeynman.date}`,
+            kind: 'feynman',
+            subject: 'math1',
+            subjectLabel: '昨日费曼复盘',
+            title: `${pendingFeynman.date} 睡前三行盲写`,
+            prompt: '合上笔记，先在脑中复述昨天写下的 3 条核心突破与易错点。',
+            answer: pendingFeynman.bullets
+              .filter(Boolean)
+              .map((b, i) => `${i + 1}. ${b}`)
+              .join('  ｜  '),
+            note: '晨起首张热身卡 · 核对完成后自动归档',
+            imageDataUrl: null
+          };
+        } else if (preferredDue) {
           card = {
             id: preferredDue.id,
             kind: 'mistake',
@@ -2006,15 +2124,31 @@ export const useKyanStore = create<KyanStoreState>()(
             subjectLabel: subjectNames[preferredDue.subject],
             title: `${preferredDue.bookRef}${preferredDue.pageNo ? ` P${preferredDue.pageNo}` : ''}${preferredDue.questionNo ? ` #${preferredDue.questionNo}` : ''}`,
             prompt:
-              preferredDue.errorTags.length > 0
-                ? `回忆此题核心突破口与避坑点（标签：${preferredDue.errorTags.join(' / ')}）`
-                : '不看解析，先在脑中复述这道错题的第一步切入点与易错陷阱。',
+              preferredDue.errorCause || preferredDue.errorTags.length > 0
+                ? `白纸盲做：回忆切入思路（错因：${preferredDue.errorCause ?? preferredDue.errorTags.join(' / ')}）`
+                : '不看解析，先在白纸上写出第一步变形/受力图与核心定理。',
             answer: preferredDue.coreInsight,
             note: `已复查 ${preferredDue.reviewCount} 次 · 当前间隔 ${preferredDue.intervalDays} 天`,
             imageDataUrl: preferredDue.imageDataUrl ?? null
           };
+        } else if (
+          dueVocabPool.length > 0 &&
+          (!preferSubject || preferSubject === 'english1')
+        ) {
+          const v = dueVocabPool[0];
+          card = {
+            id: v.id,
+            kind: 'vocab',
+            subject: 'english1',
+            subjectLabel: '英语一 · 熟词僻义',
+            title: `${v.word}（常见义：${v.familiarMeaning}）`,
+            prompt: `真题语境：${v.example}`,
+            answer: `考研僻义：${v.examMeaning}`,
+            note: v.logicTip,
+            imageDataUrl: null
+          };
         } else {
-          // 2. Fall back to high-yield 2028 Math 1 / 841 / English 1 formula & concept recall deck
+          // 3. Fall back to high-yield 2028 Math 1 / 841 / English 1 formula & concept recall deck
           const pool = preferSubject
             ? BUILTIN_FORMULA_CARDS.filter((c) => c.subject === preferSubject)
             : BUILTIN_FORMULA_CARDS;
@@ -2045,6 +2179,16 @@ export const useKyanStore = create<KyanStoreState>()(
       gradeActiveDrill: (cardId, kind, mastery) => {
         if (kind === 'mistake') {
           get().reviewMistakeCard(cardId, mastery);
+        } else if (kind === 'vocab') {
+          get().reviewContextVocabCard(cardId, mastery);
+        } else if (kind === 'feynman') {
+          const dateKey = cardId.replace(/^feynman-/, '');
+          set({
+            feynmanNotes: get().feynmanNotes.map((f) =>
+              f.date === dateKey ? { ...f, reviewedNextDay: mastery !== 'forgot' } : f
+            )
+          });
+          get().showToast(mastery === 'forgot' ? '已留待稍后再次复述' : '昨日费曼复盘已闭环');
         } else {
           get().showToast(
             mastery === 'mastered'
@@ -2057,7 +2201,91 @@ export const useKyanStore = create<KyanStoreState>()(
         set({ activeDrillCard: null });
       },
 
-      dismissActiveDrill: () => set({ activeDrillCard: null })
+      dismissActiveDrill: () => set({ activeDrillCard: null }),
+
+      addContextVocabCard: ({ word, familiarMeaning = '', examMeaning, example, logicTip = '' }) => {
+        const cleanWord = word.trim();
+        if (!cleanWord) return;
+        const today = get().selectedDate;
+        const card: ContextVocabItem = {
+          id: uid('ev'),
+          word: cleanWord,
+          familiarMeaning: familiarMeaning.trim() || '自定义词条',
+          examMeaning: examMeaning.trim(),
+          example: example.trim(),
+          logicTip: logicTip.trim(),
+          masteryLevel: 'forgot',
+          intervalStep: 0,
+          intervalDays: 1,
+          reviewCount: 0,
+          lastReviewedDate: null,
+          nextReviewDate: addDays(today, 1)
+        };
+        set({ contextVocabCards: [card, ...get().contextVocabCards] });
+        get().showToast(`已收录真题语境词「${cleanWord}」`);
+      },
+
+      reviewContextVocabCard: (id, mastery) => {
+        const s = get();
+        const target = s.contextVocabCards.find((v) => v.id === id);
+        if (!target) return;
+        const updated = scheduleNextMistakeReview(
+          {
+            id: target.id,
+            subject: 'english1',
+            bookRef: target.word,
+            masteryLevel: target.masteryLevel,
+            intervalStep: target.intervalStep,
+            intervalDays: target.intervalDays,
+            reviewCount: target.reviewCount,
+            lastReviewedDate: target.lastReviewedDate,
+            nextReviewDate: target.nextReviewDate
+          },
+          mastery,
+          s.selectedDate
+        );
+        set({
+          contextVocabCards: s.contextVocabCards.map((v) =>
+            v.id === id
+              ? {
+                  ...v,
+                  masteryLevel: mastery,
+                  intervalStep: updated.intervalStep,
+                  intervalDays: updated.intervalDays,
+                  reviewCount: updated.reviewCount,
+                  lastReviewedDate: updated.lastReviewedDate,
+                  nextReviewDate: updated.nextReviewDate
+                }
+              : v
+          )
+        });
+        s.showToast(`「${target.word}」→ 下次复查 ${updated.nextReviewDate}`);
+      },
+
+      saveFeynmanNote: (bullets) => {
+        const clean: [string, string, string] = [
+          bullets[0].trim(),
+          bullets[1].trim(),
+          bullets[2].trim()
+        ];
+        if (!clean.some(Boolean)) return;
+        const today = get().selectedDate;
+        const others = get().feynmanNotes.filter((f) => f.date !== today);
+        set({
+          feynmanNotes: [{ date: today, bullets: clean, reviewedNextDay: false }, ...others],
+          activeSheet: null
+        });
+        get().showToast('已保存 60 秒费曼收尾 · 明早自动推送为首张抽背卡');
+      },
+
+      addMockExamLog: (entry) => {
+        const item: MockExamRecord = { ...entry, id: uid('mk') };
+        set({
+          mockExamLogs: [item, ...get().mockExamLogs],
+          activeSheet: null
+        });
+        get().showToast(`已记录模考 ${entry.score}/${entry.totalScore} 分`);
+      }
     }),
     {
       name: 'kyanfocus-desktop-v1',
@@ -2097,6 +2325,12 @@ export const useKyanStore = create<KyanStoreState>()(
         return {
           ...currentState,
           ...persisted,
+          contextVocabCards:
+            Array.isArray(persisted.contextVocabCards) && persisted.contextVocabCards.length > 0
+              ? persisted.contextVocabCards
+              : currentState.contextVocabCards,
+          feynmanNotes: Array.isArray(persisted.feynmanNotes) ? persisted.feynmanNotes : [],
+          mockExamLogs: Array.isArray(persisted.mockExamLogs) ? persisted.mockExamLogs : [],
           activeSyllabus: sanitizeActiveSyllabus(
             persisted.activeSyllabus,
             DEFAULT_XIDIAN_SYLLABUS
@@ -2125,6 +2359,9 @@ export const useKyanStore = create<KyanStoreState>()(
         mistakes: state.mistakes,
         thoughts: state.thoughts,
         energyLogs: state.energyLogs,
+        contextVocabCards: state.contextVocabCards,
+        feynmanNotes: state.feynmanNotes,
+        mockExamLogs: state.mockExamLogs,
         violations: state.violations,
         guardConfig: state.guardConfig,
         githubSyncConfig: state.githubSyncConfig,
@@ -2150,5 +2387,6 @@ export function computeDashboardMetrics(store: KyanStoreState) {
   const lag = detectSubjectLag(schedule, store.selectedDate);
   const shelvedGap = detectShelvedGap(schedule, store.selectedDate);
   const mathGuard = checkMathRatioGuardrail(schedule.days, store.selectedDate, 7);
-  return { schedule, dayPlan, dayStatus, lag, shelvedGap, mathGuard };
+  const lecturePractice = computeLecturePracticeRatio(store.sessions, 7, store.selectedDate);
+  return { schedule, dayPlan, dayStatus, lag, shelvedGap, mathGuard, lecturePractice };
 }

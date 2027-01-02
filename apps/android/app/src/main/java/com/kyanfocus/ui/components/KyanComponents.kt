@@ -83,6 +83,59 @@ object KyanHaptics {
             v.vibrate(VibrationEffect.createOneShot(36L, VibrationEffect.DEFAULT_AMPLITUDE))
         }
     }
+
+    /** Crisp double-detent celebration tuned for Meizu 21 mEngine Ultra 0916 X-axis linear motor. */
+    fun taskComplete(context: Context) {
+        val v = vibrator(context) ?: return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val comp = VibrationEffect.startComposition()
+                .addPrimitive(VibrationEffect.Composition.PRIMITIVE_CLICK, 0.75f, 0)
+                .addPrimitive(VibrationEffect.Composition.PRIMITIVE_TICK, 1.0f, 55)
+                .compose()
+            v.vibrate(comp)
+        } else {
+            click(context)
+        }
+    }
+
+    fun gradeMastered(context: Context) {
+        val v = vibrator(context) ?: return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val comp = VibrationEffect.startComposition()
+                .addPrimitive(VibrationEffect.Composition.PRIMITIVE_TICK, 0.6f, 0)
+                .addPrimitive(VibrationEffect.Composition.PRIMITIVE_CLICK, 0.9f, 45)
+                .compose()
+            v.vibrate(comp)
+        } else {
+            click(context)
+        }
+    }
+
+    fun gradeForgot(context: Context) {
+        val v = vibrator(context) ?: return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val comp = VibrationEffect.startComposition()
+                .addPrimitive(VibrationEffect.Composition.PRIMITIVE_LOW_TICK, 0.7f, 0)
+                .addPrimitive(VibrationEffect.Composition.PRIMITIVE_LOW_TICK, 0.85f, 70)
+                .compose()
+            v.vibrate(comp)
+        } else {
+            heavy(context)
+        }
+    }
+
+    fun lockSnap(context: Context) {
+        val v = vibrator(context) ?: return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val comp = VibrationEffect.startComposition()
+                .addPrimitive(VibrationEffect.Composition.PRIMITIVE_THUD, 0.9f, 0)
+                .addPrimitive(VibrationEffect.Composition.PRIMITIVE_CLICK, 0.65f, 50)
+                .compose()
+            v.vibrate(comp)
+        } else {
+            heavy(context)
+        }
+    }
 }
 
 /**

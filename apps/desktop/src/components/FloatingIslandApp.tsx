@@ -317,12 +317,12 @@ export function FloatingIslandApp() {
                 void emitIslandActionNative({
                   type: 'clipboard_to_ai',
                   dataUrl: url,
-                  scenarioId: 'english1_sentence'
+                  scenarioId: 'handwriting_audit'
                 });
               }}
               className="flex-1 rounded-full bg-white/10 py-1.5 text-[11px] text-[#D1D1D6] hover:bg-white/18"
             >
-              英语
+              草稿纠错
             </button>
             <button
               type="button"

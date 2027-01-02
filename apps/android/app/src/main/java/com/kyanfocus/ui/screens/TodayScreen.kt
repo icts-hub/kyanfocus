@@ -24,11 +24,15 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.delay
+import com.kyanfocus.domain.ExamBanksMobile
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -197,7 +201,7 @@ fun TodayScreen(
                 }
             }
         } else {
-            // 2. Hero Three-Ring Dial Card
+            // 2. Hero Three-Ring Dial Card + Quick Exam-Score Tools (15m Anti-Stuck / 180m Pacer / Tricky Vocab)
             item {
                 KyanGroupedCard(padding = PaddingValues(18.dp)) {
                     Row(
@@ -224,6 +228,152 @@ fun TodayScreen(
                 }
             }
 
+            // 2.5 Compact Exam-Efficiency Toolbar (15m Stuck Timer / 180m Pacer / 841 Pitfalls / Tricky Vocab)
+            item {
+                var expandedTool by remember { mutableStateOf<String?>(null) }
+                var stuckRunning by remember { mutableStateOf(false) }
+                var stuckSec by remember { mutableIntStateOf(15 * 60) }
+                var vocabIdx by remember { mutableIntStateOf(0) }
+                var vocabRevealed by remember { mutableStateOf(false) }
+
+                LaunchedEffect(stuckRunning) {
+                    while (stuckRunning && stuckSec > 0) {
+                        delay(1000L)
+                        stuckSec -= 1
+                    }
+                    if (stuckSec == 0) {
+                        stuckRunning = false
+                        KyanHaptics.lockSnap(context)
+                    }
+                }
+
+                KyanGroupedCard(padding = PaddingValues(14.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        listOf(
+                            "stuck" to if (stuckRunning) "%02d:%02d".format(stuckSec / 60, stuckSec % 60) else "15m 防死磕",
+                            "pacer" to "180m 模考",
+                            "vocab" to "熟词僻义"
+                        ).forEach { (key, lbl) ->
+                            KyanSpringPillButton(
+                                text = lbl,
+                                primary = expandedTool == key || (key == "stuck" && stuckRunning),
+                                onClick = {
+                                    expandedTool = if (expandedTool == key) null else key
+                                },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+
+                    if (expandedTool == "stuck") {
+                        Spacer(Modifier.height(10.dp))
+                        val elapsed = 15 * 60 - stuckSec
+                        val phaseTxt = when {
+                            stuckSec == 0 -> "15m 硬止损 · 立刻收卡"
+                            elapsed >= 5 * 60 -> "5-12m · 可用 AI 看第一步提示"
+                            else -> "0-5m · 独立拆解（暂不看答案）"
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(phaseTxt, fontSize = 12.sp, color = colors.accentBlue)
+                            Text(
+                                "%02d:%02d".format(stuckSec / 60, stuckSec % 60),
+                                fontSize = 18.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = if (stuckSec <= 180) colors.accentRed else colors.textPrimary
+                            )
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            KyanSpringPillButton(
+                                text = if (stuckRunning) "暂停" else "开始 15m",
+                                primary = true,
+                                onClick = {
+                                    if (stuckSec == 0) stuckSec = 15 * 60
+                                    stuckRunning = !stuckRunning
+                                },
+                                modifier = Modifier.weight(1f)
+                            )
+                            KyanSpringPillButton(
+                                text = "6m 盲做",
+                                primary = false,
+                                onClick = {
+                                    stuckSec = 6 * 60
+                                    stuckRunning = true
+                                },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    } else if (expandedTool == "pacer") {
+                        Spacer(Modifier.height(10.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            ExamBanksMobile.PACER_PRESETS.forEach { preset ->
+                                KyanSpringPillButton(
+                                    text = preset.shortTitle,
+                                    primary = false,
+                                    onClick = {
+                                        FocusLockManager.activateLock(
+                                            context = context,
+                                            origin = "mobile",
+                                            subject = preset.subject,
+                                            taskTitle = "${preset.shortTitle} · ${preset.segments.joinToString("→") { "${it.label}${it.minutes}m" }}",
+                                            durationSeconds = preset.totalMinutes * 60
+                                        )
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                        }
+                    } else if (expandedTool == "vocab") {
+                        val card = ExamBanksMobile.ENGLISH1_TRICKY_CARDS[vocabIdx % ExamBanksMobile.ENGLISH1_TRICKY_CARDS.size]
+                        Spacer(Modifier.height(10.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(card.title, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = colors.textPrimary)
+                            Text(
+                                "下一个 ›",
+                                fontSize = 12.sp,
+                                color = colors.accentBlue,
+                                modifier = Modifier.clickable {
+                                    KyanHaptics.tick(context)
+                                    vocabIdx += 1
+                                    vocabRevealed = false
+                                }
+                            )
+                        }
+                        Spacer(Modifier.height(4.dp))
+                        Text(card.prompt, fontSize = 12.sp, color = colors.textSecondary)
+                        Spacer(Modifier.height(8.dp))
+                        if (vocabRevealed) {
+                            Text(card.answer, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = colors.accentBlue)
+                            Text(card.note, fontSize = 11.sp, color = colors.textTertiary)
+                        } else {
+                            KyanSpringPillButton(
+                                text = "显示考研僻义",
+                                primary = true,
+                                onClick = {
+                                    KyanHaptics.tick(context)
+                                    vocabRevealed = true
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                    }
+                }
+            }
+
             // 3. Core Must-Do Tasks (Tap play -> Enter OLED Clock Lock immediately!)
             item {
                 Text(
@@ -238,7 +388,7 @@ fun TodayScreen(
                         MobileTaskRow(
                             task = task,
                             onToggle = {
-                                KyanHaptics.tick(context)
+                                if (!task.completed) KyanHaptics.taskComplete(context) else KyanHaptics.tick(context)
                                 repository.toggleTaskComplete(task.id)
                             },
                             onStartLock = {
@@ -308,7 +458,11 @@ fun TodayScreen(
                                     KyanSpringPillButton(
                                         text = lvl.label,
                                         primary = lvl == MasteryLevel.MASTERED,
-                                        onClick = { repository.gradeMistake(firstDue.id, lvl) },
+                                        onClick = {
+                                            if (lvl == MasteryLevel.MASTERED) KyanHaptics.gradeMastered(context)
+                                            else if (lvl == MasteryLevel.FORGOT) KyanHaptics.gradeForgot(context)
+                                            repository.gradeMistake(firstDue.id, lvl)
+                                        },
                                         modifier = Modifier.weight(1f)
                                     )
                                 }

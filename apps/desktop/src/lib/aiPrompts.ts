@@ -1,7 +1,7 @@
 import type { SubjectCode } from '@scheduler';
 
 export interface AiPresetScenario {
-  id: 'math1_socratic' | 'mech841_stepwise' | 'english1_sentence';
+  id: 'math1_socratic' | 'mech841_stepwise' | 'english1_sentence' | 'handwriting_audit';
   subject: SubjectCode;
   label: string;
   shortLabel: string;
@@ -51,6 +51,20 @@ export const AI_PRESET_SCENARIOS: readonly AiPresetScenario[] = [
       '1. 划出句子的「主谓宾主干」，用缩进层级标出所有定语/状语/同位语/插入语从句；',
       '2. 点出 2–4 个影响理解的考研高频熟词僻义或逻辑信号词（转折/让步/因果/对比）；',
       '3. 给出精准直译 + 流畅意译；如果截图包含阅读题干与选项，请逐项指出正确项的同义改写依据与干扰项设坑类型（偷换概念/过度推断/以偏概全/无中生有）。'
+    ].join('\n')
+  },
+  {
+    id: 'handwriting_audit',
+    subject: 'math1',
+    label: '草稿纸 · 逐行纠错批改',
+    shortLabel: '草稿逐行批改',
+    description: '只指出手写推导/作图从第几行开始出错与错因，严禁直接重算全过程',
+    prompt: [
+      '请逐行检查我粘贴的手写草稿纸推导或 841 机械原理作图照片：',
+      '【严格要求】',
+      '1. 严禁直接重算整道题或给出最终答案；',
+      '2. 只明确指出：从第几行 / 哪一步开始出现逻辑断层、条件遗漏、正负号错误、公式误用或作图规范问题；',
+      '3. 用一句话点破这一步错因所属类型（思路断层 / 审题漏条件 / 计算手滑 / 公式记混），其余留给我自己重算修正。'
     ].join('\n')
   }
 ];

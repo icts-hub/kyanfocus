@@ -1,6 +1,6 @@
 [package]
 name = "kyanfocus-desktop"
-version = "2.0.4"
+version = "2.1.0"
 description = "KyanFocus — 2028 西电机电考研辅助与监督桌面端 (Windows 11 Tauri v2)"
 authors = ["KyanFocus"]
 license-file = "../../../LICENSE"
