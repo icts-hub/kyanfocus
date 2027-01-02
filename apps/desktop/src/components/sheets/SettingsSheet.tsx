@@ -21,9 +21,11 @@ import { testSupabaseConnection } from '../../lib/supabase';
 import {
   getAutostartStatusNative,
   listRunningWindowAppsNative,
+  pickLocalResourceNative,
   restoreHostsGuardNative,
   sendWindowsNotificationNative,
   setAutostartEnabledNative,
+  toggleIslandVisibleNative,
   toggleWindowFullscreenNative,
   type RunningWindowApp
 } from '../../lib/tauriBridge';
@@ -54,6 +56,12 @@ export function SettingsSheet() {
     violations,
     simulateGuardEscalation,
     openSnipCapture,
+    clipboardWatchEnabled,
+    setClipboardWatchEnabled,
+    autoDrillMinutes,
+    setAutoDrillMinutes,
+    minimizeMainOnLaunch,
+    setMinimizeMainOnLaunch,
     showToast
   } = useKyanStore();
 
@@ -128,15 +136,15 @@ export function SettingsSheet() {
     showToast(`已将 ${normalized} 加入学习白名单`);
   };
 
-  const handlePickExeFile = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    const exeName = file.name.trim();
+  const handlePickExeNative = async () => {
+    const picked = await pickLocalResourceNative('exe');
+    if (!picked) return;
+    const parts = picked.split(/[\\/]/).filter(Boolean);
+    const exeName = (parts[parts.length - 1] || '').trim();
     if (exeName && !isWhitelisted(exeName)) {
       updateGuardConfig({ whitelistProcesses: [...guardConfig.whitelistProcesses, exeName] });
-      showToast(`已从本地选择并放行 ${exeName}`);
+      showToast(`已放行 ${exeName}`);
     }
-    e.target.value = '';
   };
 
   const handleToggleAutostart = async (nextVal: boolean) => {
@@ -284,7 +292,66 @@ export function SettingsSheet() {
                   className="h-4 w-4 accent-[#007AFF]"
                 />
               </div>
+              <div className="kf-hairline w-full" />
+              <div className="flex items-center justify-between text-[12px]">
+                <span style={{ color: 'var(--kf-text-primary)' }}>监听系统截图 (Win+Shift+S / Snipaste)</span>
+                <input
+                  type="checkbox"
+                  checked={clipboardWatchEnabled}
+                  onChange={(e) => setClipboardWatchEnabled(e.target.checked)}
+                  className="h-4 w-4 accent-[#007AFF]"
+                />
+              </div>
+              <div className="kf-hairline w-full" />
+              <div className="flex items-center justify-between text-[12px]">
+                <span style={{ color: 'var(--kf-text-primary)' }}>启动资料后收起主窗口</span>
+                <input
+                  type="checkbox"
+                  checked={minimizeMainOnLaunch}
+                  onChange={(e) => setMinimizeMainOnLaunch(e.target.checked)}
+                  className="h-4 w-4 accent-[#007AFF]"
+                />
+              </div>
+              <div className="kf-hairline w-full" />
+              <div className="flex items-center justify-between gap-2 text-[12px]">
+                <span style={{ color: 'var(--kf-text-primary)' }}>灵动岛定时抽背</span>
+                <div
+                  className="grid grid-cols-4 rounded-[8px] p-0.5"
+                  style={{ background: 'var(--kf-fill-control)' }}
+                >
+                  {(
+                    [
+                      [0, '关'],
+                      [30, '30m'],
+                      [45, '45m'],
+                      [60, '60m']
+                    ] as const
+                  ).map(([mins, lbl]) => (
+                    <button
+                      key={mins}
+                      type="button"
+                      onClick={() => setAutoDrillMinutes(mins)}
+                      className="rounded-[6px] px-2 py-0.5 text-[11px]"
+                      style={
+                        autoDrillMinutes === mins
+                          ? { background: 'var(--kf-bg-card)', color: 'var(--kf-text-primary)', fontWeight: 500 }
+                          : { color: 'var(--kf-text-secondary)' }
+                      }
+                    >
+                      {lbl}
+                    </button>
+                  ))}
+                </div>
+              </div>
               <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                <button
+                  type="button"
+                  onClick={() => void toggleIslandVisibleNative()}
+                  className="rounded-full px-3 py-1 text-[11px]"
+                  style={{ background: 'rgba(0, 122, 255, 0.11)', color: 'var(--kf-accent-blue)', fontWeight: 500 }}
+                >
+                  顶部灵动岛 (Alt+M)
+                </button>
                 <button
                   type="button"
                   onClick={() => {
@@ -460,19 +527,15 @@ export function SettingsSheet() {
                   白名单 · {guardConfig.whitelistProcesses.length}
                 </span>
                 <div className="flex items-center gap-1.5">
-                  <label
+                  <button
+                    type="button"
+                    onClick={() => void handlePickExeNative()}
                     className="flex cursor-pointer items-center gap-1 rounded-full px-2.5 py-1 text-[11px]"
                     style={{ background: 'var(--kf-fill-control)', color: 'var(--kf-text-primary)' }}
                   >
                     <FolderOpen className="h-3 w-3" />
                     <span>选 .exe</span>
-                    <input
-                      type="file"
-                      accept=".exe"
-                      onChange={handlePickExeFile}
-                      className="hidden"
-                    />
-                  </label>
+                  </button>
                   <button
                     type="button"
                     onClick={() => void scanRunningApps()}

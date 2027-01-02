@@ -12,6 +12,7 @@ import {
   detectSubjectLag,
   checkMathRatioGuardrail,
   scheduleNextMistakeReview,
+  BUILTIN_FORMULA_CARDS,
   evaluateLowFrictionTrigger,
   parseImportedSyllabus,
   validateAndNormalizeSyllabus,
@@ -52,14 +53,17 @@ import {
   captureScreenForSnip,
   copyImageToClipboardBridge,
   copyTextToClipboardBridge,
+  launchStudyWorkspaceNative,
   openWebAiUrlBridge,
   resumeFromLockNative,
   sendWindowsNotificationNative,
+  setClipboardWatchEnabledNative,
   startFocusGuard,
   stopFocusGuard,
   triggerGuardSimulationNative,
   unlockWithAbandonReasonNative,
   updateFocusGuardConfigNative,
+  type ActiveRecallCardPayload,
   type GuardConfigPayload,
   type GuardSnapshot
 } from '../lib/tauriBridge';
@@ -160,6 +164,12 @@ export interface ActiveFocusState {
   warningPreview15s: boolean;
 }
 
+export interface ResourceBinding {
+  id: string;
+  label: string;
+  target: string;
+}
+
 interface KyanStoreState {
   // Navigation & Visual Preferences
   activeTab: NavTab;
@@ -204,10 +214,22 @@ interface KyanStoreState {
     | 'shelve'
     | 'planImport'
     | 'settings'
-    | 'update';
+    | 'update'
+    | 'workspace'
+    | 'drill';
   draftMistakeImage: string | null;
   draftMistakePrefill: Partial<MistakeItem> | null;
+  draftBindingTarget: { subject: SubjectCode; unitKey?: string; taskTitle?: string } | null;
   toastMessage: string | null;
+
+  // v2.0: Task Workspace Resource Bindings, Active Recall Drill & Clipboard Watcher
+  subjectResources: Record<SubjectCode, ResourceBinding[]>;
+  taskResources: Record<string, ResourceBinding[]>;
+  minimizeMainOnLaunch: boolean;
+  clipboardWatchEnabled: boolean;
+  autoDrillMinutes: number;
+  activeDrillCard: ActiveRecallCardPayload | null;
+  formulaDrillCursor: number;
 
   // Phase 2: High-Privilege Supervision, Zero-Cost Web AI Relay & Windows OTA
   guardConfig: GuardConfigPayload;
@@ -300,6 +322,19 @@ interface KyanStoreState {
   flowbackAiRelayToMistake: () => void;
   dismissAiRelay: () => void;
   checkOtaUpdate: (silent?: boolean) => Promise<void>;
+
+  // v2.0 Actions: Workspace Bindings, Active Recall Drill & Clipboard Watch
+  openBindingSheet: (params: { subject: SubjectCode; unitKey?: string; taskTitle?: string }) => void;
+  addResourceBinding: (params: { subject: SubjectCode; unitKey?: string; label: string; target: string }) => void;
+  removeResourceBinding: (params: { subject: SubjectCode; unitKey?: string; id: string }) => void;
+  getResourcesForTask: (subject: SubjectCode, unitKey?: string) => ResourceBinding[];
+  launchTaskWorkspaceAndFocus: (task: ScheduledTask) => Promise<void>;
+  setMinimizeMainOnLaunch: (val: boolean) => void;
+  setClipboardWatchEnabled: (enabled: boolean) => void;
+  setAutoDrillMinutes: (minutes: number) => void;
+  triggerActiveDrill: (preferSubject?: SubjectCode, openSheetInMain?: boolean) => ActiveRecallCardPayload | null;
+  gradeActiveDrill: (cardId: string, kind: 'mistake' | 'formula', mastery: MasteryLevel) => void;
+  dismissActiveDrill: () => void;
 }
 
 export function getRealTodayIso(): string {
@@ -625,7 +660,16 @@ export const useKyanStore = create<KyanStoreState>()(
       activeSheet: null,
       draftMistakeImage: null,
       draftMistakePrefill: null,
+      draftBindingTarget: null,
       toastMessage: null,
+
+      subjectResources: { math1: [], mech841: [], english1: [], politics: [] },
+      taskResources: {},
+      minimizeMainOnLaunch: true,
+      clipboardWatchEnabled: true,
+      autoDrillMinutes: 45,
+      activeDrillCard: null,
+      formulaDrillCursor: 0,
 
       guardConfig: DEFAULT_GUARD_CONFIG,
       guardSnapshot: IDLE_GUARD_SNAPSHOT,
@@ -1466,6 +1510,13 @@ export const useKyanStore = create<KyanStoreState>()(
             'KyanFocus · 本轮专注已完成',
             `已完成「${record.taskTitle}」（+${earnedMinutes} 分钟），进入 5 分钟休息时间。`
           );
+          // Auto-pop 1 due Ebbinghaus mistake or formula drill into the floating Island at break transition
+          const hasDue = get().mistakes.some(
+            (m) => !m.archived && m.nextReviewDate <= get().selectedDate
+          );
+          if (hasDue) {
+            get().triggerActiveDrill(record.subject, false);
+          }
         }
       },
 
@@ -1855,7 +1906,158 @@ export const useKyanStore = create<KyanStoreState>()(
               : `当前 v${info.currentVersion} 已是最新`
           );
         }
-      }
+      },
+
+      openBindingSheet: (params) =>
+        set({ activeSheet: 'workspace', draftBindingTarget: params }),
+
+      addResourceBinding: ({ subject, unitKey, label, target }) => {
+        const cleanTarget = target.trim();
+        if (!cleanTarget) return;
+        const item: ResourceBinding = {
+          id: uid('res'),
+          label: label.trim() || cleanTarget,
+          target: cleanTarget
+        };
+        if (unitKey) {
+          const prev = get().taskResources[unitKey] ?? [];
+          set({
+            taskResources: {
+              ...get().taskResources,
+              [unitKey]: [item, ...prev]
+            }
+          });
+        } else {
+          const prev = get().subjectResources[subject] ?? [];
+          set({
+            subjectResources: {
+              ...get().subjectResources,
+              [subject]: [item, ...prev]
+            }
+          });
+        }
+        get().showToast(`已绑定：${item.label}`);
+      },
+
+      removeResourceBinding: ({ subject, unitKey, id }) => {
+        if (unitKey) {
+          const next = (get().taskResources[unitKey] ?? []).filter((r) => r.id !== id);
+          set({ taskResources: { ...get().taskResources, [unitKey]: next } });
+        } else {
+          const next = (get().subjectResources[subject] ?? []).filter((r) => r.id !== id);
+          set({ subjectResources: { ...get().subjectResources, [subject]: next } });
+        }
+      },
+
+      getResourcesForTask: (subject, unitKey) => {
+        const s = get();
+        const uList = unitKey ? s.taskResources[unitKey] ?? [] : [];
+        const sList = s.subjectResources[subject] ?? [];
+        return [...uList, ...sList];
+      },
+
+      launchTaskWorkspaceAndFocus: async (task) => {
+        const s = get();
+        s.startFocus({
+          taskId: task.id,
+          title: task.title,
+          subject: task.subject,
+          minutes: Math.min(task.estimatedMinutes, 60)
+        });
+        const bindings = s.getResourcesForTask(task.subject, task.unitKey);
+        if (bindings.length > 0) {
+          const res = await launchStudyWorkspaceNative(
+            bindings.map((b) => b.target),
+            s.minimizeMainOnLaunch
+          );
+          s.showToast(res.message);
+        }
+      },
+
+      setMinimizeMainOnLaunch: (minimizeMainOnLaunch) => set({ minimizeMainOnLaunch }),
+
+      setClipboardWatchEnabled: (clipboardWatchEnabled) => {
+        set({ clipboardWatchEnabled });
+        void setClipboardWatchEnabledNative(clipboardWatchEnabled);
+      },
+
+      setAutoDrillMinutes: (autoDrillMinutes) => set({ autoDrillMinutes }),
+
+      triggerActiveDrill: (preferSubject, openSheetInMain = false) => {
+        const s = get();
+        const subjectNames = s.getSubjectNames();
+        const today = s.selectedDate;
+        const currentId = s.activeDrillCard?.id;
+
+        // 1. Prioritize due Ebbinghaus mistake cards
+        const duePool = s.mistakes.filter(
+          (m) => !m.archived && m.nextReviewDate <= today && m.id !== currentId
+        );
+        const preferredDue = preferSubject
+          ? duePool.find((m) => m.subject === preferSubject) ?? duePool[0]
+          : duePool[0];
+
+        let card: ActiveRecallCardPayload | null = null;
+        if (preferredDue) {
+          card = {
+            id: preferredDue.id,
+            kind: 'mistake',
+            subject: preferredDue.subject,
+            subjectLabel: subjectNames[preferredDue.subject],
+            title: `${preferredDue.bookRef}${preferredDue.pageNo ? ` P${preferredDue.pageNo}` : ''}${preferredDue.questionNo ? ` #${preferredDue.questionNo}` : ''}`,
+            prompt:
+              preferredDue.errorTags.length > 0
+                ? `回忆此题核心突破口与避坑点（标签：${preferredDue.errorTags.join(' / ')}）`
+                : '不看解析，先在脑中复述这道错题的第一步切入点与易错陷阱。',
+            answer: preferredDue.coreInsight,
+            note: `已复查 ${preferredDue.reviewCount} 次 · 当前间隔 ${preferredDue.intervalDays} 天`,
+            imageDataUrl: preferredDue.imageDataUrl ?? null
+          };
+        } else {
+          // 2. Fall back to high-yield 2028 Math 1 / 841 / English 1 formula & concept recall deck
+          const pool = preferSubject
+            ? BUILTIN_FORMULA_CARDS.filter((c) => c.subject === preferSubject)
+            : BUILTIN_FORMULA_CARDS;
+          const activePool = pool.length > 0 ? pool : BUILTIN_FORMULA_CARDS;
+          const idx = s.formulaDrillCursor % activePool.length;
+          const picked = activePool[idx];
+          set({ formulaDrillCursor: s.formulaDrillCursor + 1 });
+          card = {
+            id: picked.id,
+            kind: 'formula',
+            subject: picked.subject,
+            subjectLabel: subjectNames[picked.subject],
+            title: picked.title,
+            prompt: picked.prompt || `回忆并默写：${picked.title}`,
+            answer: picked.formula,
+            note: picked.note,
+            imageDataUrl: null
+          };
+        }
+
+        set({
+          activeDrillCard: card,
+          ...(openSheetInMain ? { activeSheet: 'drill' as const } : {})
+        });
+        return card;
+      },
+
+      gradeActiveDrill: (cardId, kind, mastery) => {
+        if (kind === 'mistake') {
+          get().reviewMistakeCard(cardId, mastery);
+        } else {
+          get().showToast(
+            mastery === 'mastered'
+              ? '已记为掌握'
+              : mastery === 'fuzzy'
+              ? '已标记模糊，稍后再次抽背'
+              : '已标记忘记，将高频重考'
+          );
+        }
+        set({ activeDrillCard: null });
+      },
+
+      dismissActiveDrill: () => set({ activeDrillCard: null })
     }),
     {
       name: 'kyanfocus-desktop-v1',
@@ -1929,7 +2131,12 @@ export const useKyanStore = create<KyanStoreState>()(
         subscribedPlanUrl: state.subscribedPlanUrl,
         supabaseConfig: state.supabaseConfig,
         webAiUrl: state.webAiUrl,
-        otaMirrorPrefix: state.otaMirrorPrefix
+        otaMirrorPrefix: state.otaMirrorPrefix,
+        subjectResources: state.subjectResources,
+        taskResources: state.taskResources,
+        minimizeMainOnLaunch: state.minimizeMainOnLaunch,
+        clipboardWatchEnabled: state.clipboardWatchEnabled,
+        autoDrillMinutes: state.autoDrillMinutes
       })
     }
   )

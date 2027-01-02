@@ -50,7 +50,9 @@ fun KyanFocusApp(
     gitHubSyncClient: GitHubSyncClient,
     realtimeClient: SupabaseRealtimeClient,
     incomingSharedImageUri: Uri?,
-    onConsumedSharedImage: () -> Unit
+    onConsumedSharedImage: () -> Unit,
+    incomingSharedText: String? = null,
+    onConsumedSharedText: () -> Unit = {}
 ) {
     val settings by repository.settings.collectAsState()
     val githubStatus by gitHubSyncClient.connectionState.collectAsState()
@@ -71,9 +73,9 @@ fun KyanFocusApp(
         var showPlanImportSheet by remember { mutableStateOf(false) }
         var pendingOtaManifest by remember { mutableStateOf<OtaManifest?>(null) }
 
-        // If user shared a question screenshot from Gallery/WeChat, jump straight to Mistakes & AI Bridge!
-        LaunchedEffect(incomingSharedImageUri) {
-            if (incomingSharedImageUri != null) {
+        // If user shared a screenshot or text snippet from any Android app, jump straight to Mistakes & AI Bridge!
+        LaunchedEffect(incomingSharedImageUri, incomingSharedText) {
+            if (incomingSharedImageUri != null || !incomingSharedText.isNullOrBlank()) {
                 selectedTab = 1
             }
         }
@@ -142,7 +144,9 @@ fun KyanFocusApp(
                     1 -> MistakesAiScreen(
                         repository = repository,
                         incomingSharedImageUri = incomingSharedImageUri,
-                        onConsumedSharedImage = onConsumedSharedImage
+                        onConsumedSharedImage = onConsumedSharedImage,
+                        incomingSharedText = incomingSharedText,
+                        onConsumedSharedText = onConsumedSharedText
                     )
                     else -> SupervisionSettingsScreen(
                         repository = repository,

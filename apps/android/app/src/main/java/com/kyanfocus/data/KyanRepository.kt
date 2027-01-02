@@ -93,6 +93,7 @@ class KyanRepository(private val context: Context) {
             .putString(KEY_OTA_MIRROR, next.otaMirrorPrefix.trim())
             .putString(KEY_THEME, next.themeOverride)
             .putString(KEY_SHELVED_UNTIL, next.shelvedUntilDate)
+            .putInt(KEY_DAILY_QUOTA_MINS, next.dailyEntertainmentQuotaMinutes)
             .apply()
         KyanFocusWidgetProvider.refreshAll(context)
         if (triggerSync) onLocalStateChanged?.invoke()
@@ -441,7 +442,8 @@ class KyanRepository(private val context: Context) {
         webAiUrl = prefs.getString(KEY_WEB_AI, "https://gemini.google.com/app") ?: "https://gemini.google.com/app",
         otaMirrorPrefix = prefs.getString(KEY_OTA_MIRROR, "") ?: "",
         themeOverride = prefs.getString(KEY_THEME, "system") ?: "system",
-        shelvedUntilDate = prefs.getString(KEY_SHELVED_UNTIL, "") ?: ""
+        shelvedUntilDate = prefs.getString(KEY_SHELVED_UNTIL, "") ?: "",
+        dailyEntertainmentQuotaMinutes = prefs.getInt(KEY_DAILY_QUOTA_MINS, 30)
     )
 
     private fun loadRingProgress(): Triple<Float, Float, Float> = Triple(
@@ -584,5 +586,6 @@ class KyanRepository(private val context: Context) {
         private const val KEY_RING_ENG = "ring_eng"
         private const val KEY_WIDGET_INDEX = "widget_card_idx"
         private const val KEY_ALLOWED_LOCK_PKGS = "allowed_lock_pkgs"
+        private const val KEY_DAILY_QUOTA_MINS = "daily_ent_quota_mins"
     }
 }

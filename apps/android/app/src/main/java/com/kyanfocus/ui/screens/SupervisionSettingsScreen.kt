@@ -37,6 +37,7 @@ import com.kyanfocus.data.KyanRepository
 import com.kyanfocus.data.SupabaseRealtimeClient
 import com.kyanfocus.domain.PlanImporter
 import com.kyanfocus.domain.SubjectCode
+import com.kyanfocus.supervision.DailyQuotaMonitor
 import com.kyanfocus.supervision.FocusLockManager
 import com.kyanfocus.supervision.RealtimeSyncForegroundService
 import com.kyanfocus.supervision.UsageStatsHelper
@@ -70,6 +71,11 @@ fun SupervisionSettingsScreen(
     var showWhitelistSheet by remember { mutableStateOf(false) }
 
     var audit by remember { mutableStateOf(UsageStatsHelper.auditPermissions(context)) }
+    var quotaStatus by remember(settings.dailyEntertainmentQuotaMinutes) {
+        mutableStateOf(
+            DailyQuotaMonitor.queryTodayStatus(context, settings.dailyEntertainmentQuotaMinutes)
+        )
+    }
     var ghRepo by remember(settings.githubRepo) { mutableStateOf(settings.githubRepo.ifBlank { "icts-hub/kyanfocus-data" }) }
     var ghBranch by remember(settings.githubBranch) { mutableStateOf(settings.githubBranch.ifBlank { "main" }) }
     var ghToken by remember(settings.githubToken) { mutableStateOf(settings.githubToken) }
@@ -167,7 +173,49 @@ fun SupervisionSettingsScreen(
             }
         }
 
-        // 2. Instant OLED Lock Screen Test + Background Sync Service
+        // 2. All-Day Entertainment App Daily Quota Lock
+        item {
+            KyanGroupedCard(padding = PaddingValues(16.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "全天娱乐 App 限额",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = colors.textPrimary
+                    )
+                    Text(
+                        text = if (settings.dailyEntertainmentQuotaMinutes > 0)
+                            "今日 ${quotaStatus.usedMinutes}/${settings.dailyEntertainmentQuotaMinutes}m"
+                        else "已关",
+                        fontSize = 12.sp,
+                        color = if (quotaStatus.exceeded) colors.accentRed else colors.accentBlue
+                    )
+                }
+                Spacer(Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    listOf(0 to "关", 15 to "15m", 30 to "30m", 45 to "45m", 60 to "60m").forEach { (mins, lbl) ->
+                        KyanSpringPillButton(
+                            text = lbl,
+                            primary = settings.dailyEntertainmentQuotaMinutes == mins,
+                            onClick = {
+                                repository.updateSettings(settings.copy(dailyEntertainmentQuotaMinutes = mins))
+                                quotaStatus = DailyQuotaMonitor.queryTodayStatus(context, mins)
+                            },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+            }
+        }
+
+        // 3. Instant OLED Lock Screen Test + Background Sync Service
         item {
             KyanGroupedCard(padding = PaddingValues(16.dp)) {
                 Text(

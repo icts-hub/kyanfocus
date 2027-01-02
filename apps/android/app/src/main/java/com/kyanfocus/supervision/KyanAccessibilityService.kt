@@ -3,44 +3,66 @@ package com.kyanfocus.supervision
 import android.accessibilityservice.AccessibilityService
 import android.view.accessibility.AccessibilityEvent
 import com.kyanfocus.KyanFocusApplication
+import com.kyanfocus.domain.SubjectCode
 
 /**
- * High-Privilege Focus Lock Enforcement AccessibilityService (Module D):
- * - Runs strictly locally with `canRetrieveWindowContent="false"` (zero privacy scraping).
- * - Whenever `FocusLockManager.isLocked` is active (triggered locally or by Windows PC in <1s),
- *   any attempt to switch out to a non-whitelisted distracting app immediately snaps the user
- *   straight back to the OLED minimalist `FocusLockActivity` and logs the attempt.
+ * High-Privilege Focus Lock & All-Day Daily Quota AccessibilityService:
+ * 1. During active focus lock: snaps any non-whitelisted app switch back to FocusLockActivity.
+ * 2. Outside manual focus: enforces daily entertainment app time quota (UsageStatsManager)
+ *    whenever today's core tasks remain unfinished.
  */
 class KyanAccessibilityService : AccessibilityService() {
 
     private var lastPullBackMs: Long = 0L
+    private var lastQuotaCheckMs: Long = 0L
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (event == null || event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
-        if (!FocusLockManager.isLocked) return
-
         val pkg = event.packageName?.toString() ?: return
-        if (FocusLockManager.isPackageAllowedDuringLock(pkg)) return
-
         val now = System.currentTimeMillis()
-        if (now - lastPullBackMs < 650L) return
-        lastPullBackMs = now
-
-        FocusLockManager.recordBlockedSwitchAttempt()
-
-        // Push non-blocking violation log to Supabase when configured
         val app = application as? KyanFocusApplication
-        if (app != null) {
-            app.realtimeClient.pushViolationLogAsync(
-                settings = app.repository.settings.value,
-                violationType = "non_whitelist_app",
-                offenderPackage = pkg,
-                abandonReason = null
-            )
+
+        if (FocusLockManager.isLocked) {
+            if (FocusLockManager.isPackageAllowedDuringLock(pkg)) return
+            if (now - lastPullBackMs < 650L) return
+            lastPullBackMs = now
+
+            FocusLockManager.recordBlockedSwitchAttempt()
+            if (app != null) {
+                app.realtimeClient.pushViolationLogAsync(
+                    settings = app.repository.settings.value,
+                    violationType = "non_whitelist_app",
+                    offenderPackage = pkg,
+                    abandonReason = null
+                )
+            }
+            FocusLockManager.launchLockScreen(this)
+            return
         }
 
-        // Immediately pull user back to OLED minimalist Focus Lock Screen
-        FocusLockManager.launchLockScreen(this)
+        // All-Day Entertainment App Daily Quota Guard (even when user never manually started a timer!)
+        if (app == null) return
+        val limitMins = app.repository.settings.value.dailyEntertainmentQuotaMinutes
+        if (limitMins <= 0) return
+        if (!DailyQuotaMonitor.isDistractingPackage(pkg)) return
+        if (now - lastQuotaCheckMs < 8_000L) return
+        lastQuotaCheckMs = now
+
+        val allCoreDone = app.repository.tasks.value.let { list ->
+            list.isNotEmpty() && list.all { it.completed }
+        }
+        if (allCoreDone || app.repository.isCurrentlyShelved()) return
+
+        val quota = DailyQuotaMonitor.queryTodayStatus(this, limitMins)
+        if (quota.exceeded) {
+            FocusLockManager.activateLock(
+                context = this,
+                origin = "daily_quota",
+                subject = SubjectCode.MATH1,
+                taskTitle = "娱乐限额已满 (${quota.usedMinutes}/${quota.limitMinutes}m) · 回归学习",
+                durationSeconds = 15 * 60
+            )
+        }
     }
 
     override fun onInterrupt() {

@@ -51,7 +51,9 @@ import com.kyanfocus.ui.theme.LocalKyanColors
 fun MistakesAiScreen(
     repository: KyanRepository,
     incomingSharedImageUri: Uri?,
-    onConsumedSharedImage: () -> Unit
+    onConsumedSharedImage: () -> Unit,
+    incomingSharedText: String? = null,
+    onConsumedSharedText: () -> Unit = {}
 ) {
     val colors = LocalKyanColors.current
     val context = LocalContext.current
@@ -68,6 +70,14 @@ fun MistakesAiScreen(
         if (incomingSharedImageUri != null) {
             pendingPhotoUri = incomingSharedImageUri
             onConsumedSharedImage()
+        }
+    }
+
+    LaunchedEffect(incomingSharedText) {
+        if (!incomingSharedText.isNullOrBlank()) {
+            coreInsight = incomingSharedText
+            if (bookRef.isBlank()) bookRef = "系统分享摘录"
+            onConsumedSharedText()
         }
     }
 

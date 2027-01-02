@@ -96,7 +96,8 @@ data class SyncSettings(
     val webAiUrl: String = "https://gemini.google.com/app",
     val otaMirrorPrefix: String = "",
     val themeOverride: String = "system", // "system" | "light" | "dark"
-    val shelvedUntilDate: String = ""
+    val shelvedUntilDate: String = "",
+    val dailyEntertainmentQuotaMinutes: Int = 30 // 0 = disabled
 ) {
     fun isGitHubSyncReady(): Boolean =
         githubRepo.trim().contains("/") && githubToken.trim().length >= 8

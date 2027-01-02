@@ -1,5 +1,5 @@
 import { motion, AnimatePresence } from 'framer-motion';
-import { Check, Play, Search, Plus, Moon, Sun, ChevronLeft, ChevronRight, CalendarClock, Scissors } from 'lucide-react';
+import { Check, Play, Search, Plus, Moon, Sun, ChevronLeft, ChevronRight, CalendarClock, Scissors, Brain, Paperclip } from 'lucide-react';
 import { addDays, diffDays, type DailyPlan, type ScheduledTask, type ShelvedGapInfo } from '@scheduler';
 import { useKyanStore, getRealTodayIso, type TodaySubTab } from '../store/useKyanStore';
 import { ThreeRings } from './ThreeRings';
@@ -60,7 +60,11 @@ export function TodayDashboard({
     getFullSchedule,
     getSubjectNames,
     openSnipCapture,
-    activeFocus
+    activeFocus,
+    openBindingSheet,
+    getResourcesForTask,
+    launchTaskWorkspaceAndFocus,
+    triggerActiveDrill
   } = useKyanStore();
 
   const subjectNames = getSubjectNames();
@@ -85,12 +89,7 @@ export function TodayDashboard({
   const firstPendingCore = coreTasks.find((t) => t.status !== 'completed');
 
   const handleStartTask = (task: ScheduledTask) => {
-    startFocus({
-      taskId: task.id,
-      title: task.title,
-      subject: task.subject,
-      minutes: Math.min(task.estimatedMinutes, 60)
-    });
+    void launchTaskWorkspaceAndFocus(task);
   };
 
   return (
@@ -235,6 +234,21 @@ export function TodayDashboard({
             }}
           >
             <Scissors className="h-3.5 w-3.5" strokeWidth={1.7} />
+          </motion.button>
+
+          <motion.button
+            type="button"
+            whileTap={TAP_FEEDBACK}
+            transition={IOS_SPRING}
+            onClick={() => triggerActiveDrill(undefined, true)}
+            title="主动抽背 (Alt + R)"
+            className="flex h-8 w-8 items-center justify-center rounded-full"
+            style={{
+              background: 'var(--kf-fill-control)',
+              color: 'var(--kf-text-secondary)'
+            }}
+          >
+            <Brain className="h-3.5 w-3.5" strokeWidth={1.7} />
           </motion.button>
 
           <motion.button
@@ -644,13 +658,48 @@ export function TodayDashboard({
                         {task.recommendedSlot.split('-')[0]} · {task.estimatedMinutes}m
                       </span>
 
+                      {(() => {
+                        const boundCount = getResourcesForTask(task.subject, task.unitKey).length;
+                        return (
+                          <motion.button
+                            type="button"
+                            whileTap={TAP_FEEDBACK}
+                            transition={IOS_SPRING}
+                            onClick={() =>
+                              openBindingSheet({
+                                subject: task.subject,
+                                unitKey: task.unitKey,
+                                taskTitle: task.title
+                              })
+                            }
+                            title="绑定 PDF / 网课 / 笔记"
+                            className="flex h-7 items-center gap-1 rounded-full px-2 text-[11px]"
+                            style={
+                              boundCount > 0
+                                ? {
+                                    background: 'rgba(0, 122, 255, 0.11)',
+                                    color: 'var(--kf-accent-blue)',
+                                    fontWeight: 500
+                                  }
+                                : {
+                                    background: 'var(--kf-fill-control)',
+                                    color: 'var(--kf-text-tertiary)'
+                                  }
+                            }
+                          >
+                            <Paperclip className="h-3 w-3" />
+                            {boundCount > 0 && <span className="kf-tabular">{boundCount}</span>}
+                          </motion.button>
+                        );
+                      })()}
+
                       {!done && (
                         <motion.button
                           type="button"
                           whileTap={TAP_FEEDBACK}
                           transition={IOS_SPRING}
                           onClick={() => handleStartTask(task)}
-                          title="点击即刻开启专注（乐观更新）"
+                          title="启动学习并计时"
                           className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full"
                           style={{
                             background:

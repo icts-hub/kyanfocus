@@ -4,25 +4,32 @@ import { useKyanStore, computeDashboardMetrics } from './store/useKyanStore';
 import { isGitHubSyncConfigured } from './lib/githubSync';
 import { subscribePlanProfileRealtime } from './lib/supabase';
 import {
+  emitIslandStateNative,
   getWindowStateNative,
   isTauriRuntime,
   listenAltF4BlockedEvent,
   listenGuardStateEvent,
+  listenIslandActionEvent,
   listenPromptRelayEvent,
   listenSnipTriggerEvent,
   listenSpotlightEvent,
   listenToggleMiniEvent,
   listenWindowStateEvent,
   sendWindowsNotificationNative,
+  setClipboardWatchEnabledNative,
   setNativeVibrancy,
   setTaskbarFocusProgressNative,
   setWindowFullscreenNative,
   setWindowMiniModeNative,
+  showMainWindowNative,
+  toggleIslandVisibleNative,
   toggleWindowFullscreenNative,
   toggleWindowMaximizeNative,
   updateTrayTooltipNative,
+  type IslandSyncPayload,
   type WindowStateSnapshot
 } from './lib/tauriBridge';
+import { AI_PRESET_SCENARIOS } from './lib/aiPrompts';
 import { Sidebar } from './components/Sidebar';
 import { WindowTitleBar } from './components/WindowTitleBar';
 import { MiniFloatingPill } from './components/MiniFloatingPill';
@@ -42,6 +49,8 @@ import { ShelveReflowSheet } from './components/sheets/ShelveReflowSheet';
 import { PlanImportSheet } from './components/sheets/PlanImportSheet';
 import { SettingsSheet } from './components/sheets/SettingsSheet';
 import { UpdateSheet } from './components/sheets/UpdateSheet';
+import { WorkspaceBindingSheet } from './components/sheets/WorkspaceBindingSheet';
+import { ActiveDrillSheet } from './components/sheets/ActiveDrillSheet';
 import { IOS_SPRING } from './lib/motion';
 
 function getDiurnalBucket(): { key: 'morning' | 'afternoon' | 'night'; label: string } {
@@ -76,7 +85,11 @@ export function App() {
     showToast,
     spotlightOpen,
     toastMessage,
-    getSubjectNames
+    getSubjectNames,
+    activeDrillCard,
+    clipboardWatchEnabled,
+    autoDrillMinutes,
+    guardConfig
   } = store;
 
   const [winState, setWinState] = useState<WindowStateSnapshot>({
@@ -102,6 +115,10 @@ export function App() {
 
   const handleToggleMiniMode = useCallback(
     async (explicit?: boolean) => {
+      if (isTauriRuntime()) {
+        await toggleIslandVisibleNative();
+        return;
+      }
       const target = typeof explicit === 'boolean' ? explicit : !miniMode;
       const next = await setWindowMiniModeNative(target);
       setMiniMode(target);
@@ -133,15 +150,90 @@ export function App() {
     };
   }, []);
 
-  // Automatic real-date anchoring on startup + silent midnight rollover + silent OTA check
+  // Automatic real-date anchoring on startup + silent midnight rollover + silent OTA check + Win11 clipboard watch sync
   useEffect(() => {
     syncToTodayAndAutoHeal(false);
     void checkOtaUpdate(true);
+    void setClipboardWatchEnabledNative(clipboardWatchEnabled);
     const midnightWatch = window.setInterval(() => {
       syncToTodayAndAutoHeal(false);
     }, 60_000);
     return () => window.clearInterval(midnightWatch);
-  }, [syncToTodayAndAutoHeal, checkOtaUpdate]);
+  }, [syncToTodayAndAutoHeal, checkOtaUpdate, clipboardWatchEnabled]);
+
+  // Scheduled active-recall flashcard pop-up into the floating Island
+  useEffect(() => {
+    if (!autoDrillMinutes || autoDrillMinutes <= 0) return;
+    const ms = autoDrillMinutes * 60_000;
+    const id = window.setInterval(() => {
+      const s = useKyanStore.getState();
+      if (s.guardSnapshot.stage === 'locked_30s' || s.activeDrillCard) return;
+      s.triggerActiveDrill(s.activeFocus?.subject, false);
+    }, ms);
+    return () => window.clearInterval(id);
+  }, [autoDrillMinutes]);
+
+  // Build & push live snapshot to the independent always-on-top Floating Island window
+  const pushIslandSync = useCallback(() => {
+    if (!isTauriRuntime()) return;
+    const s = useKyanStore.getState();
+    const subjectNames = s.getSubjectNames();
+    const pendingCore = dayPlan.tasks.find((t) => t.tier === 'core' && t.status !== 'completed');
+    const dueCount = dayPlan.tasks.filter(
+      (t) => t.tier === 'ebbinghaus' && t.status !== 'completed'
+    ).length;
+
+    const payload: IslandSyncPayload = {
+      activeFocus: s.activeFocus
+        ? {
+            subject: s.activeFocus.subject,
+            subjectLabel: subjectNames[s.activeFocus.subject],
+            taskTitle: s.activeFocus.taskTitle,
+            remainingSeconds: Math.max(0, s.activeFocus.plannedSeconds - s.activeFocus.elapsedSeconds),
+            progress: Math.min(
+              1,
+              s.activeFocus.elapsedSeconds / Math.max(1, s.activeFocus.plannedSeconds)
+            ),
+            paused: s.activeFocus.paused
+          }
+        : null,
+      breakCountdownSeconds: s.breakCountdownSeconds,
+      nextTask: pendingCore
+        ? {
+            id: pendingCore.id,
+            subject: pendingCore.subject,
+            subjectLabel: subjectNames[pendingCore.subject],
+            title: pendingCore.title,
+            minutes: Math.min(pendingCore.estimatedMinutes, 60),
+            hasBindings: s.getResourcesForTask(pendingCore.subject, pendingCore.unitKey).length > 0
+          }
+        : null,
+      dueMistakeCount: dueCount,
+      lectureMode: s.guardConfig.lectureMode ?? true,
+      guardWarning: {
+        active: s.guardSnapshot.stage === 'warning_15s',
+        remaining: s.guardSnapshot.warningRemaining,
+        offender: s.guardSnapshot.offenderTitle || s.guardSnapshot.offenderProcess || ''
+      },
+      aiRelay: s.aiRelay
+        ? { step: s.aiRelay.step, scenarioLabel: s.aiRelay.scenarioLabel }
+        : null,
+      activeDrill: s.activeDrillCard
+    };
+    void emitIslandStateNative(payload);
+  }, [dayPlan.tasks]);
+
+  useEffect(() => {
+    pushIslandSync();
+  }, [
+    pushIslandSync,
+    activeFocus,
+    breakCountdownSeconds,
+    guardSnapshot,
+    guardConfig.lectureMode,
+    aiRelay,
+    activeDrillCard
+  ]);
 
   // Zero-touch Adaptive Cross-Device Pulse Sync via GitHub Private Repo (`sync-pulse.json`, ETag/304 = 0 quota)
   // Auto-pulls within 1-4s whenever Android pushes a change, and checks immediately on focus/visibility/online!
@@ -279,6 +371,9 @@ export function App() {
       } else if (e.altKey && e.code === 'KeyM') {
         e.preventDefault();
         void handleToggleMiniMode();
+      } else if (e.altKey && e.code === 'KeyR') {
+        e.preventDefault();
+        useKyanStore.getState().triggerActiveDrill(undefined, true);
       } else if ((e.altKey && e.code === 'Space') || ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k')) {
         e.preventDefault();
         setSpotlightOpen(!spotlightOpen);
@@ -300,6 +395,81 @@ export function App() {
       listenGuardStateEvent((snap) => syncGuardSnapshotFromNative(snap)),
       listenWindowStateEvent((st) => setWinState(st)),
       listenToggleMiniEvent(() => void handleToggleMiniMode()),
+      listenIslandActionEvent((action) => {
+        const s = useKyanStore.getState();
+        switch (action.type) {
+          case 'request_sync':
+            pushIslandSync();
+            break;
+          case 'toggle_focus':
+            if (s.activeFocus) {
+              s.togglePauseFocus();
+            } else {
+              const pending = s
+                .getSelectedDayPlan()
+                .tasks.find((t) => t.tier === 'core' && t.status !== 'completed');
+              if (pending) void s.launchTaskWorkspaceAndFocus(pending);
+              else s.startFocus({ title: '数学一专项专注', subject: 'math1', minutes: 50 });
+            }
+            break;
+          case 'finish_focus':
+            s.finishFocus(false);
+            break;
+          case 'start_next_task': {
+            const pending = s
+              .getSelectedDayPlan()
+              .tasks.find((t) => t.tier === 'core' && t.status !== 'completed');
+            if (pending) void s.launchTaskWorkspaceAndFocus(pending);
+            else s.startFocus({ title: '专注学习', subject: 'math1', minutes: 50 });
+            break;
+          }
+          case 'toggle_lecture_mode':
+            s.updateGuardConfig({ lectureMode: !(s.guardConfig.lectureMode ?? true) });
+            break;
+          case 'allow_offender':
+            void s.allowCurrentOffenderAsStudy();
+            break;
+          case 'dismiss_warning':
+            void s.simulateGuardEscalation('monitoring');
+            break;
+          case 'add_thought':
+            s.addThought(action.content);
+            break;
+          case 'trigger_drill':
+            s.triggerActiveDrill(s.activeFocus?.subject, false);
+            break;
+          case 'grade_drill':
+            s.gradeActiveDrill(action.cardId, action.kind, action.mastery);
+            break;
+          case 'dismiss_drill':
+            s.dismissActiveDrill();
+            break;
+          case 'clipboard_to_ai': {
+            const scenario =
+              AI_PRESET_SCENARIOS.find((sc) => sc.id === action.scenarioId) ??
+              AI_PRESET_SCENARIOS[0];
+            void s.startAiClipboardRelay({ croppedDataUrl: action.dataUrl, scenario });
+            break;
+          }
+          case 'clipboard_to_mistake':
+            s.openSheet('mistake', {
+              image: action.dataUrl,
+              prefill: { subject: s.activeFocus?.subject ?? 'math1' }
+            });
+            void showMainWindowNative();
+            break;
+          case 'relay_switch_prompt':
+            void s.switchAiRelayToPrompt();
+            break;
+          case 'relay_flowback_mistake':
+            s.flowbackAiRelayToMistake();
+            void showMainWindowNative();
+            break;
+          case 'relay_dismiss':
+            s.dismissAiRelay();
+            break;
+        }
+      }),
       listenAltF4BlockedEvent(() =>
         showToast('专注锁已拦截 Alt+F4：请点击「回到学习」或「这是网课，立即放行」')
       )
@@ -396,6 +566,8 @@ export function App() {
       <PlanImportSheet />
       <SettingsSheet />
       <UpdateSheet />
+      <WorkspaceBindingSheet />
+      <ActiveDrillSheet />
 
       {/* Whisper-quiet Floating Toast */}
       <AnimatePresence>

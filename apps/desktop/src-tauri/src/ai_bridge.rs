@@ -216,6 +216,7 @@ pub fn copy_png_to_clipboard(data_url: &str) -> Result<bool, String> {
     }
 
     unsafe {
+        crate::clipboard_watch::suppress_clipboard_watch_for_ms(2200);
         if OpenClipboard(None).is_err() {
             return Err("无法打开 Windows 剪贴板（可能正被其他进程占用）".to_string());
         }
@@ -267,6 +268,7 @@ pub fn copy_text_to_clipboard(text: &str) -> Result<bool, String> {
     let byte_len = utf16.len() * 2;
 
     unsafe {
+        crate::clipboard_watch::suppress_clipboard_watch_for_ms(1500);
         if OpenClipboard(None).is_err() {
             return Err("无法打开 Windows 剪贴板".to_string());
         }

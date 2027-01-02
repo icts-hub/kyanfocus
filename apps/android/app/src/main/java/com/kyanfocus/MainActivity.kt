@@ -15,11 +15,12 @@ import com.kyanfocus.ui.KyanFocusApp
 class MainActivity : ComponentActivity() {
 
     private var sharedImageUri by mutableStateOf<Uri?>(null)
+    private var sharedText by mutableStateOf<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
-        extractSharedImage(intent)
+        extractSharedContent(intent)
 
         val app = application as KyanFocusApplication
         setContent {
@@ -28,7 +29,9 @@ class MainActivity : ComponentActivity() {
                 gitHubSyncClient = app.gitHubSyncClient,
                 realtimeClient = app.realtimeClient,
                 incomingSharedImageUri = sharedImageUri,
-                onConsumedSharedImage = { sharedImageUri = null }
+                onConsumedSharedImage = { sharedImageUri = null },
+                incomingSharedText = sharedText,
+                onConsumedSharedText = { sharedText = null }
             )
         }
     }
@@ -40,17 +43,21 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        extractSharedImage(intent)
+        extractSharedContent(intent)
     }
 
-    private fun extractSharedImage(intent: Intent?) {
-        if (intent?.action == Intent.ACTION_SEND && intent.type?.startsWith("image/") == true) {
+    private fun extractSharedContent(intent: Intent?) {
+        if (intent?.action != Intent.ACTION_SEND) return
+        val type = intent.type ?: return
+        if (type.startsWith("image/")) {
             sharedImageUri = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
             } else {
                 @Suppress("DEPRECATION")
                 intent.getParcelableExtra(Intent.EXTRA_STREAM)
             }
+        } else if (type == "text/plain") {
+            sharedText = intent.getStringExtra(Intent.EXTRA_TEXT)?.trim()?.takeIf { it.isNotBlank() }
         }
     }
 }

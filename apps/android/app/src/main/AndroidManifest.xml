@@ -58,6 +58,11 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="image/*" />
             </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
         </activity>
 
         <!-- OLED Dark Minimalist Clock Lock Screen (Triggered in <1s by Windows PC or Mobile Focus) -->
@@ -90,6 +95,18 @@
             android:name=".supervision.RealtimeSyncForegroundService"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
+
+        <!-- Android System Quick Settings Tile (1-Tap Focus Lock from Notification Shade) -->
+        <service
+            android:name=".supervision.KyanFocusTileService"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher"
+            android:label="@string/qs_tile_label"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
 
         <!-- Apple-Style Home Screen Widget (3-Ring Progress + Quick 3 Mistake Flashcards) -->
         <receiver

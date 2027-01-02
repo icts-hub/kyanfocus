@@ -211,14 +211,19 @@ export function checkMathRatioGuardrail(
   message: string | null;
 };
 
-export function searchFormulas(query: string): Array<{
+export interface FormulaCard {
   id: string;
   subject: SubjectCode;
   title: string;
+  prompt?: string;
   formula: string;
   note: string;
   keywords: string[];
-}>;
+}
+
+export const BUILTIN_FORMULA_CARDS: readonly FormulaCard[];
+
+export function searchFormulas(query: string): FormulaCard[];
 
 export function parseSpotlightCommand(rawInput: string): Record<string, unknown>;
 

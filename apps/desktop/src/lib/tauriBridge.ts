@@ -393,3 +393,175 @@ export function listenWindowStateEvent(
 export function listenToggleMiniEvent(callback: () => void): Promise<() => void> {
   return listenTauriEvent('kyan:toggle-mini', () => callback());
 }
+
+// ── v2.0: Independent Floating Island + Win11 Clipboard Watcher + Workspace Launcher ──
+
+export interface ClipboardImagePayload {
+  width: number;
+  height: number;
+  dataUrl: string;
+  capturedAtMs: number;
+}
+
+export interface WorkspaceLaunchResult {
+  openedCount: number;
+  failedTargets: string[];
+  message: string;
+}
+
+export interface ActiveRecallCardPayload {
+  id: string;
+  kind: 'mistake' | 'formula';
+  subject: 'math1' | 'mech841' | 'english1' | 'politics';
+  subjectLabel: string;
+  title: string;
+  prompt: string;
+  answer: string;
+  note?: string;
+  imageDataUrl?: string | null;
+}
+
+export interface IslandSyncPayload {
+  activeFocus: {
+    subject: 'math1' | 'mech841' | 'english1' | 'politics';
+    subjectLabel: string;
+    taskTitle: string;
+    remainingSeconds: number;
+    progress: number;
+    paused: boolean;
+  } | null;
+  breakCountdownSeconds: number;
+  nextTask: {
+    id: string;
+    subject: 'math1' | 'mech841' | 'english1' | 'politics';
+    subjectLabel: string;
+    title: string;
+    minutes: number;
+    hasBindings: boolean;
+  } | null;
+  dueMistakeCount: number;
+  lectureMode: boolean;
+  guardWarning: {
+    active: boolean;
+    remaining: number;
+    offender: string;
+  };
+  aiRelay: {
+    step: 'image_copied' | 'prompt_copied';
+    scenarioLabel: string;
+  } | null;
+  activeDrill: ActiveRecallCardPayload | null;
+}
+
+export type IslandActionMessage =
+  | { type: 'toggle_focus' }
+  | { type: 'finish_focus' }
+  | { type: 'start_next_task' }
+  | { type: 'toggle_lecture_mode' }
+  | { type: 'allow_offender' }
+  | { type: 'dismiss_warning' }
+  | { type: 'add_thought'; content: string }
+  | { type: 'trigger_drill' }
+  | { type: 'grade_drill'; cardId: string; kind: 'mistake' | 'formula'; mastery: 'forgot' | 'fuzzy' | 'mastered' }
+  | { type: 'dismiss_drill' }
+  | { type: 'clipboard_to_ai'; dataUrl: string; scenarioId: 'math1_socratic' | 'mech841_stepwise' | 'english1_sentence' }
+  | { type: 'clipboard_to_mistake'; dataUrl: string }
+  | { type: 'relay_switch_prompt' }
+  | { type: 'relay_flowback_mistake' }
+  | { type: 'relay_dismiss' }
+  | { type: 'request_sync' };
+
+export async function setIslandLayoutNative(
+  width: number,
+  height: number,
+  visible = true,
+  focus = false
+): Promise<boolean> {
+  const res = await tauriInvoke<boolean>('set_island_layout', { width, height, visible, focus });
+  return Boolean(res);
+}
+
+export async function toggleIslandVisibleNative(): Promise<boolean> {
+  const res = await tauriInvoke<boolean>('toggle_island_visible');
+  return Boolean(res);
+}
+
+export async function showMainWindowNative(): Promise<void> {
+  await tauriInvoke('show_main_window');
+}
+
+export async function emitIslandStateNative(payload: IslandSyncPayload): Promise<void> {
+  await tauriInvoke('emit_island_state', { payload });
+}
+
+export async function emitIslandActionNative(action: IslandActionMessage): Promise<void> {
+  await tauriInvoke('emit_island_action', { action });
+}
+
+export async function setClipboardWatchEnabledNative(enabled: boolean): Promise<boolean> {
+  const res = await tauriInvoke<boolean>('set_clipboard_watch_enabled', { enabled });
+  return res ?? enabled;
+}
+
+export async function readClipboardImageNowNative(): Promise<ClipboardImagePayload | null> {
+  return tauriInvoke<ClipboardImagePayload | null>('read_clipboard_image_now');
+}
+
+export async function pickLocalResourceNative(
+  mode: 'file' | 'folder' | 'exe' = 'file'
+): Promise<string | null> {
+  return tauriInvoke<string | null>('pick_local_resource', { mode });
+}
+
+export async function launchStudyWorkspaceNative(
+  targets: string[],
+  minimizeMain = true
+): Promise<WorkspaceLaunchResult> {
+  const res = await tauriInvoke<WorkspaceLaunchResult>('launch_study_workspace', {
+    targets,
+    minimizeMain
+  });
+  if (res) return res;
+  // Browser preview fallback: open web URLs cleanly
+  let opened = 0;
+  for (const t of targets) {
+    if (/^https?:\/\//i.test(t.trim()) && typeof window !== 'undefined') {
+      window.open(t.trim(), '_blank', 'noopener,noreferrer');
+      opened++;
+    }
+  }
+  return {
+    openedCount: opened,
+    failedTargets: [],
+    message: opened > 0 ? `已打开 ${opened} 个网页链接` : '本地文件启动需在 Windows 客户端运行'
+  };
+}
+
+export async function snapForegroundWindowNative(
+  side: 'left' | 'right' | 'maximize'
+): Promise<boolean> {
+  const res = await tauriInvoke<boolean>('snap_foreground_window', { side });
+  return Boolean(res);
+}
+
+export function listenClipboardImageEvent(
+  callback: (img: ClipboardImagePayload) => void
+): Promise<() => void> {
+  return listenTauriEvent<ClipboardImagePayload>('kyan:clipboard-image', callback);
+}
+
+export function listenIslandStateEvent(
+  callback: (payload: IslandSyncPayload) => void
+): Promise<() => void> {
+  return listenTauriEvent<IslandSyncPayload>('kyan:island-state', callback);
+}
+
+export function listenIslandActionEvent(
+  callback: (action: IslandActionMessage) => void
+): Promise<() => void> {
+  return listenTauriEvent<IslandActionMessage>('kyan:island-action', callback);
+}
+
+export function listenIslandOpenThoughtEvent(callback: () => void): Promise<() => void> {
+  return listenTauriEvent('kyan:island-open-thought', () => callback());
+}

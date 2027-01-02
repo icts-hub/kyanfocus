@@ -26,6 +26,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -282,33 +285,44 @@ fun TodayScreen(
 
                     val firstDue = dueMistakes.firstOrNull()
                     if (firstDue != null) {
+                        var answerRevealed by remember(firstDue.id) { mutableStateOf(false) }
                         Text(
                             text = "${firstDue.bookRef} ${if (firstDue.pageNo.isNotBlank()) "P${firstDue.pageNo}" else ""} ${if (firstDue.questionNo.isNotBlank()) "#${firstDue.questionNo}" else ""}".trim(),
                             fontSize = 15.sp,
                             fontWeight = FontWeight.Medium,
                             color = colors.textPrimary
                         )
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            text = firstDue.coreInsight,
-                            fontSize = 13.sp,
-                            color = colors.textSecondary,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Spacer(Modifier.height(12.dp))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            MasteryLevel.entries.forEach { lvl ->
-                                KyanSpringPillButton(
-                                    text = lvl.label,
-                                    primary = lvl == MasteryLevel.MASTERED,
-                                    onClick = { repository.gradeMistake(firstDue.id, lvl) },
-                                    modifier = Modifier.weight(1f)
-                                )
+                        Spacer(Modifier.height(8.dp))
+                        if (answerRevealed) {
+                            Text(
+                                text = firstDue.coreInsight,
+                                fontSize = 13.sp,
+                                color = colors.textSecondary
+                            )
+                            Spacer(Modifier.height(12.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                MasteryLevel.entries.forEach { lvl ->
+                                    KyanSpringPillButton(
+                                        text = lvl.label,
+                                        primary = lvl == MasteryLevel.MASTERED,
+                                        onClick = { repository.gradeMistake(firstDue.id, lvl) },
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
                             }
+                        } else {
+                            KyanSpringPillButton(
+                                text = "主动回忆 · 点击核对思路",
+                                primary = true,
+                                onClick = {
+                                    KyanHaptics.tick(context)
+                                    answerRevealed = true
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            )
                         }
                     } else {
                         Text(

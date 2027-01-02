@@ -1,11 +1,14 @@
 mod ai_bridge;
+mod clipboard_watch;
 mod hosts_guard;
 mod monitor;
 mod smtc;
 mod updater;
 mod win11_native;
+mod workspace_launcher;
 
 use ai_bridge::ScreenCapturePayload;
+use clipboard_watch::{ClipboardImageEvent, ClipboardWatchState};
 use hosts_guard::HostsGuardResult;
 use monitor::{ForegroundWindowInfo, GuardConfig, GuardSnapshot, GuardState, RunningWindowApp};
 use smtc::SmtcStatus;
@@ -19,6 +22,7 @@ use tauri::{
 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
 use updater::SafeRestartReport;
 use win11_native::{AutostartStatus, WindowStateSnapshot};
+use workspace_launcher::WorkspaceLaunchResult;
 
 #[derive(Default)]
 struct WindowModeState {
@@ -185,6 +189,127 @@ fn send_windows_notification(title: String, body: String) {
     win11_native::send_native_notification(&title, &body);
 }
 
+// ── v2.0: Independent Always-On-Top Floating Dynamic Island Window ──────────────
+
+fn position_island_top_center(island: &WebviewWindow, width: f64, height: f64) {
+    let w = width.clamp(220.0, 560.0);
+    let h = height.clamp(40.0, 320.0);
+    let _ = island.set_size(Size::Logical(LogicalSize::new(w, h)));
+    let monitor = island
+        .current_monitor()
+        .ok()
+        .flatten()
+        .or_else(|| island.primary_monitor().ok().flatten());
+    if let Some(mon) = monitor {
+        let mon_size = mon.size();
+        let mon_pos = mon.position();
+        let scale = mon.scale_factor();
+        let w_px = (w * scale) as i32;
+        let x = mon_pos.x + ((mon_size.width as i32) - w_px) / 2;
+        let y = mon_pos.y + (10.0 * scale) as i32;
+        let _ = island.set_position(Position::Physical(PhysicalPosition::new(x, y)));
+    }
+    win11_native::apply_island_surface(island);
+}
+
+#[tauri::command]
+fn set_island_layout(
+    app: AppHandle,
+    width: f64,
+    height: f64,
+    visible: bool,
+    focus: Option<bool>,
+) -> bool {
+    if let Some(island) = app.get_webview_window("island") {
+        position_island_top_center(&island, width, height);
+        let _ = island.set_always_on_top(true);
+        if visible {
+            let _ = island.show();
+            if focus.unwrap_or(false) {
+                let _ = island.set_focus();
+            }
+        } else {
+            let _ = island.hide();
+        }
+        return visible;
+    }
+    false
+}
+
+#[tauri::command]
+fn toggle_island_visible(app: AppHandle) -> bool {
+    if let Some(island) = app.get_webview_window("island") {
+        let cur = island.is_visible().unwrap_or(false);
+        if cur {
+            let _ = island.hide();
+            return false;
+        } else {
+            let _ = island.set_always_on_top(true);
+            let _ = island.show();
+            win11_native::apply_island_surface(&island);
+            return true;
+        }
+    }
+    false
+}
+
+#[tauri::command]
+fn show_main_window(app: AppHandle) {
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.unminimize();
+        let _ = w.show();
+        let _ = w.set_focus();
+    }
+}
+
+#[tauri::command]
+fn emit_island_state(app: AppHandle, payload: serde_json::Value) {
+    let _ = app.emit_to("island", "kyan:island-state", payload);
+}
+
+#[tauri::command]
+fn emit_island_action(app: AppHandle, action: serde_json::Value) {
+    let _ = app.emit_to("main", "kyan:island-action", action);
+}
+
+// ── v2.0: Win11 Native Clipboard Screenshot Watcher ─────────────────────────────
+
+#[tauri::command]
+fn set_clipboard_watch_enabled(watch: State<'_, ClipboardWatchState>, enabled: bool) -> bool {
+    watch.set_enabled(enabled)
+}
+
+#[tauri::command]
+fn get_clipboard_watch_enabled(watch: State<'_, ClipboardWatchState>) -> bool {
+    watch.is_enabled()
+}
+
+#[tauri::command]
+fn read_clipboard_image_now() -> Result<Option<ClipboardImageEvent>, String> {
+    clipboard_watch::read_clipboard_image_png()
+}
+
+// ── v2.0: Task Workspace Launcher (PDF / Video / App / URL + Win11 Split Snap) ──
+
+#[tauri::command]
+fn pick_local_resource(mode: String) -> Result<Option<String>, String> {
+    workspace_launcher::pick_local_resource(&mode)
+}
+
+#[tauri::command]
+fn launch_study_workspace(
+    app: AppHandle,
+    targets: Vec<String>,
+    minimize_main: Option<bool>,
+) -> WorkspaceLaunchResult {
+    workspace_launcher::launch_study_workspace(&app, &targets, minimize_main.unwrap_or(true))
+}
+
+#[tauri::command]
+fn snap_foreground_window(side: String) -> bool {
+    workspace_launcher::snap_foreground_window(&side)
+}
+
 // ── Phase 2: Win32 Focus Supervision + Safe Hosts Guard ─────────────────────────
 
 #[tauri::command]
@@ -303,35 +428,84 @@ fn prepare_safe_ota_restart(
 }
 
 fn setup_tray(app: &AppHandle) -> tauri::Result<()> {
-    let show_item = MenuItem::with_id(app, "show", "打开 KyanFocus 主窗口", true, None::<&str>)?;
-    let fullscreen_item =
-        MenuItem::with_id(app, "fullscreen", "切换全屏显示 (F11)", true, None::<&str>)?;
-    let mini_item =
-        MenuItem::with_id(app, "mini", "切换桌面悬浮灵动岛 (Alt+M)", true, None::<&str>)?;
+    let show_item = MenuItem::with_id(app, "show", "打开主窗口", true, None::<&str>)?;
+    let island_item =
+        MenuItem::with_id(app, "toggle_island", "显示 / 隐藏顶部灵动岛 (Alt+M)", true, None::<&str>)?;
+    let focus_item =
+        MenuItem::with_id(app, "toggle_focus", "开始 / 暂停当前专注", true, None::<&str>)?;
+    let drill_item =
+        MenuItem::with_id(app, "quick_drill", "立即抽背 1 道错题 / 公式 (Alt+R)", true, None::<&str>)?;
+    let clip_ai_item =
+        MenuItem::with_id(app, "clip_ai", "剪贴板截图 → AI 拆解", true, None::<&str>)?;
     let spotlight_item =
-        MenuItem::with_id(app, "spotlight", "Spotlight 命令条 (Alt+Space)", true, None::<&str>)?;
-    let snip_item =
-        MenuItem::with_id(app, "snip", "框选截屏答疑 (Alt+A)", true, None::<&str>)?;
-    let quit_item = MenuItem::with_id(app, "quit", "安全退出（自动还原 hosts）", true, None::<&str>)?;
+        MenuItem::with_id(app, "spotlight", "命令条 (Alt+Space)", true, None::<&str>)?;
+    let fullscreen_item =
+        MenuItem::with_id(app, "fullscreen", "切换全屏 (F11)", true, None::<&str>)?;
+    let quit_item = MenuItem::with_id(app, "quit", "安全退出（还原 hosts）", true, None::<&str>)?;
     let menu = Menu::with_items(
         app,
         &[
+            &island_item,
+            &focus_item,
+            &drill_item,
+            &clip_ai_item,
             &show_item,
-            &fullscreen_item,
-            &mini_item,
             &spotlight_item,
-            &snip_item,
+            &fullscreen_item,
             &quit_item,
         ],
     )?;
 
     let mut builder = TrayIconBuilder::with_id("kyanfocus-tray")
         .menu(&menu)
-        .tooltip("KyanFocus · Windows 11 考研专注监督")
+        .tooltip("KyanFocus · Windows 11")
         .on_menu_event(|app, event| match event.id().as_ref() {
             "show" => {
                 if let Some(w) = app.get_webview_window("main") {
                     let _ = w.unminimize();
+                    let _ = w.show();
+                    let _ = w.set_focus();
+                }
+            }
+            "toggle_island" => {
+                if let Some(island) = app.get_webview_window("island") {
+                    if island.is_visible().unwrap_or(false) {
+                        let _ = island.hide();
+                    } else {
+                        let _ = island.set_always_on_top(true);
+                        let _ = island.show();
+                        win11_native::apply_island_surface(&island);
+                    }
+                }
+            }
+            "toggle_focus" => {
+                let _ = app.emit_to(
+                    "main",
+                    "kyan:island-action",
+                    serde_json::json!({ "type": "toggle_focus" }),
+                );
+                if let Some(island) = app.get_webview_window("island") {
+                    let _ = island.show();
+                }
+            }
+            "quick_drill" => {
+                if let Some(island) = app.get_webview_window("island") {
+                    let _ = island.show();
+                }
+                let _ = app.emit_to(
+                    "main",
+                    "kyan:island-action",
+                    serde_json::json!({ "type": "trigger_drill" }),
+                );
+            }
+            "clip_ai" => {
+                if let Ok(Some(img)) = clipboard_watch::read_clipboard_image_png() {
+                    if let Some(island) = app.get_webview_window("island") {
+                        let _ = island.show();
+                    }
+                    let _ = app.emit("kyan:clipboard-image", &img);
+                } else if let Some(w) = app.get_webview_window("main") {
+                    let _ = w.emit("kyan:trigger-snip", ());
                     let _ = w.show();
                     let _ = w.set_focus();
                 }
@@ -350,13 +524,6 @@ fn setup_tray(app: &AppHandle) -> tauri::Result<()> {
                     let _ = w.emit("kyan:window-state", build_window_state(&w, mode.as_deref()));
                 }
             }
-            "mini" => {
-                if let Some(w) = app.get_webview_window("main") {
-                    let _ = w.show();
-                    let _ = w.set_focus();
-                    let _ = w.emit("kyan:toggle-mini", ());
-                }
-            }
             "spotlight" => {
                 if let Some(w) = app.get_webview_window("main") {
                     let _ = w.show();
@@ -364,17 +531,9 @@ fn setup_tray(app: &AppHandle) -> tauri::Result<()> {
                     let _ = w.emit("kyan:open-spotlight", ());
                 }
             }
-            "snip" => {
-                if let Some(w) = app.get_webview_window("main") {
-                    let _ = w.show();
-                    let _ = w.set_focus();
-                    let _ = w.emit("kyan:trigger-snip", ());
-                }
-            }
             "quit" => {
                 if let Some(guard) = app.try_state::<GuardState>() {
                     if guard.is_locked() {
-                        // Refuse casual tray quit while Screen Time lock is active
                         if let Some(w) = app.get_webview_window("main") {
                             let _ = w.show();
                             let _ = w.set_focus();
@@ -416,7 +575,9 @@ fn setup_global_shortcuts(app: &AppHandle) {
     let spotlight_sc = Shortcut::new(Some(Modifiers::ALT), Code::Space);
     let snip_sc = Shortcut::new(Some(Modifiers::ALT), Code::KeyA);
     let prompt_relay_sc = Shortcut::new(Some(Modifiers::ALT), Code::KeyV);
-    let mini_sc = Shortcut::new(Some(Modifiers::ALT), Code::KeyM);
+    let island_sc = Shortcut::new(Some(Modifiers::ALT), Code::KeyM);
+    let drill_sc = Shortcut::new(Some(Modifiers::ALT), Code::KeyR);
+    let thought_sc = Shortcut::new(Some(Modifiers::ALT), Code::KeyT);
 
     let _ = app
         .global_shortcut()
@@ -446,21 +607,50 @@ fn setup_global_shortcuts(app: &AppHandle) {
         .global_shortcut()
         .on_shortcut(prompt_relay_sc, |app, _sc, event| {
             if event.state == ShortcutState::Pressed {
-                if let Some(w) = app.get_webview_window("main") {
-                    let _ = w.emit("kyan:relay-prompt", ());
+                let _ = app.emit("kyan:relay-prompt", ());
+            }
+        });
+
+    let _ = app
+        .global_shortcut()
+        .on_shortcut(island_sc, |app, _sc, event| {
+            if event.state == ShortcutState::Pressed {
+                if let Some(island) = app.get_webview_window("island") {
+                    if island.is_visible().unwrap_or(false) {
+                        let _ = island.hide();
+                    } else {
+                        let _ = island.set_always_on_top(true);
+                        let _ = island.show();
+                        win11_native::apply_island_surface(&island);
+                    }
                 }
             }
         });
 
     let _ = app
         .global_shortcut()
-        .on_shortcut(mini_sc, |app, _sc, event| {
+        .on_shortcut(drill_sc, |app, _sc, event| {
             if event.state == ShortcutState::Pressed {
-                if let Some(w) = app.get_webview_window("main") {
-                    let _ = w.show();
-                    let _ = w.set_focus();
-                    let _ = w.emit("kyan:toggle-mini", ());
+                if let Some(island) = app.get_webview_window("island") {
+                    let _ = island.show();
                 }
+                let _ = app.emit_to(
+                    "main",
+                    "kyan:island-action",
+                    serde_json::json!({ "type": "trigger_drill" }),
+                );
+            }
+        });
+
+    let _ = app
+        .global_shortcut()
+        .on_shortcut(thought_sc, |app, _sc, event| {
+            if event.state == ShortcutState::Pressed {
+                if let Some(island) = app.get_webview_window("island") {
+                    let _ = island.show();
+                    let _ = island.set_focus();
+                }
+                let _ = app.emit_to("island", "kyan:island-open-thought", ());
             }
         });
 }
@@ -470,22 +660,30 @@ pub fn run() {
     tauri::Builder::default()
         .manage(GuardState::default())
         .manage(WindowModeState::default())
+        .manage(ClipboardWatchState::default())
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .on_window_event(|window, event| match event {
             WindowEvent::Resized(_) => {
-                if let Some(w) = window.app_handle().get_webview_window(window.label()) {
+                if window.label() != "main" {
+                    return;
+                }
+                if let Some(w) = window.app_handle().get_webview_window("main") {
                     win11_native::sync_win11_corners(&w);
                     let mode = window.app_handle().try_state::<WindowModeState>();
                     let _ = w.emit("kyan:window-state", build_window_state(&w, mode.as_deref()));
                 }
             }
             WindowEvent::CloseRequested { api, .. } => {
+                if window.label() == "island" {
+                    api.prevent_close();
+                    let _ = window.hide();
+                    return;
+                }
                 let app = window.app_handle();
                 if let Some(guard) = app.try_state::<GuardState>() {
                     if guard.is_locked() {
-                        // Intercept casual Alt+F4 during active Screen Time lock!
                         api.prevent_close();
                         let _ = window.set_always_on_top(true);
                         let _ = window.set_focus();
@@ -493,18 +691,23 @@ pub fn run() {
                         return;
                     }
                 }
-                // Tray-resident close hides to system tray cleanly
                 api.prevent_close();
                 let _ = window.hide();
             }
             _ => {}
         })
         .setup(|app| {
-            // Startup crash-recovery: guarantee no orphaned hosts entries remain after a crash
             let _ = hosts_guard::recover_stale_hosts_on_startup();
 
             if let Some(window) = app.get_webview_window("main") {
                 let _ = set_window_vibrancy_mode(window, false);
+            }
+            if let Some(island) = app.get_webview_window("island") {
+                position_island_top_center(&island, 360.0, 48.0);
+                let _ = island.set_always_on_top(true);
+            }
+            if let Some(watch) = app.try_state::<ClipboardWatchState>() {
+                watch.start(app.handle().clone());
             }
             let _ = setup_tray(app.handle());
             setup_global_shortcuts(app.handle());
@@ -525,6 +728,17 @@ pub fn run() {
             get_autostart_status,
             set_autostart_enabled,
             send_windows_notification,
+            set_island_layout,
+            toggle_island_visible,
+            show_main_window,
+            emit_island_state,
+            emit_island_action,
+            set_clipboard_watch_enabled,
+            get_clipboard_watch_enabled,
+            read_clipboard_image_now,
+            pick_local_resource,
+            launch_study_workspace,
+            snap_foreground_window,
             start_focus_guard,
             update_focus_guard_config,
             allow_offender_as_study,
