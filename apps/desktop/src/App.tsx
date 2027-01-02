@@ -98,6 +98,9 @@ export function App() {
     isAlwaysOnTop: false
   });
   const [miniMode, setMiniMode] = useState(false);
+  const [mainFocused, setMainFocused] = useState(() =>
+    typeof document !== 'undefined' ? document.hasFocus() && !document.hidden : true
+  );
   const [osDark, setOsDark] = useState(() =>
     typeof window !== 'undefined' && window.matchMedia('(prefers-color-scheme: dark)').matches
   );
@@ -141,12 +144,22 @@ export function App() {
         setWinState((prev) => ({ ...prev, isFullscreen: Boolean(document.fullscreenElement) }));
       }
     };
+    const onWinFocus = () => setMainFocused(true);
+    const onWinBlur = () => setMainFocused(false);
+    const onVis = () => setMainFocused(!document.hidden && document.hasFocus());
+
     document.addEventListener('fullscreenchange', onFsChange);
+    window.addEventListener('focus', onWinFocus);
+    window.addEventListener('blur', onWinBlur);
+    document.addEventListener('visibilitychange', onVis);
     void getWindowStateNative().then(setWinState);
 
     return () => {
       mq.removeEventListener('change', onMqChange);
       document.removeEventListener('fullscreenchange', onFsChange);
+      window.removeEventListener('focus', onWinFocus);
+      window.removeEventListener('blur', onWinBlur);
+      document.removeEventListener('visibilitychange', onVis);
     };
   }, []);
 
@@ -184,6 +197,7 @@ export function App() {
     ).length;
 
     const payload: IslandSyncPayload = {
+      mainFocused,
       activeFocus: s.activeFocus
         ? {
             subject: s.activeFocus.subject,
@@ -221,12 +235,13 @@ export function App() {
       activeDrill: s.activeDrillCard
     };
     void emitIslandStateNative(payload);
-  }, [dayPlan.tasks]);
+  }, [dayPlan.tasks, mainFocused]);
 
   useEffect(() => {
     pushIslandSync();
   }, [
     pushIslandSync,
+    mainFocused,
     activeFocus,
     breakCountdownSeconds,
     guardSnapshot,

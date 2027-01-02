@@ -22,6 +22,13 @@
     user-select: none;
   }
 
+  html[data-window="island"],
+  html[data-window="island"] body,
+  html[data-window="island"] #root {
+    background: transparent !important;
+    background-color: transparent !important;
+  }
+
   input, textarea {
     user-select: text;
     font-family: inherit;

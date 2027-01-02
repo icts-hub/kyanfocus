@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "KyanFocus",
-  "version": "2.0.1",
+  "version": "2.0.2",
   "identifier": "com.kyanfocus.desktop",
   "build": {
     "beforeDevCommand": "npm run dev",
@@ -29,17 +29,17 @@
       {
         "label": "island",
         "title": "KyanFocus Island",
-        "width": 360,
-        "height": 48,
+        "width": 260,
+        "height": 64,
         "resizable": false,
         "maximizable": false,
         "minimizable": false,
         "decorations": false,
-        "transparent": false,
+        "transparent": true,
         "alwaysOnTop": true,
         "skipTaskbar": true,
-        "shadow": true,
-        "visible": true,
+        "shadow": false,
+        "visible": false,
         "focus": false
       }
     ],

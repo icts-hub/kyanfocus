@@ -469,6 +469,7 @@ export interface ActiveRecallCardPayload {
 }
 
 export interface IslandSyncPayload {
+  mainFocused: boolean;
   activeFocus: {
     subject: 'math1' | 'mech841' | 'english1' | 'politics';
     subjectLabel: string;
@@ -611,4 +612,8 @@ export function listenIslandActionEvent(
 
 export function listenIslandOpenThoughtEvent(callback: () => void): Promise<() => void> {
   return listenTauriEvent('kyan:island-open-thought', () => callback());
+}
+
+export function listenIslandPinnedEvent(callback: (pinned: boolean) => void): Promise<() => void> {
+  return listenTauriEvent<boolean>('kyan:island-pinned', callback);
 }

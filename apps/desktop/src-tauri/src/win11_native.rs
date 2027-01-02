@@ -110,26 +110,19 @@ pub fn sync_win11_corners(window: &WebviewWindow) {
     }
 }
 
-/// Apply authentic dark pill rounded corners to the independent always-on-top Floating Island window.
+/// Keep the transparent floating Island window free of boxy Windows DWM frame/corners
+/// so CSS `rounded-full` alpha transparency renders as a pure Apple capsule.
 pub fn apply_island_surface(window: &WebviewWindow) {
     #[cfg(target_os = "windows")]
     {
-        use windows::Win32::Foundation::{BOOL, HWND};
+        use windows::Win32::Foundation::HWND;
         use windows::Win32::Graphics::Dwm::{
-            DwmSetWindowAttribute, DWMWA_USE_IMMERSIVE_DARK_MODE,
-            DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND,
+            DwmSetWindowAttribute, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND,
         };
         if let Ok(raw_hwnd) = window.hwnd() {
             let hwnd = HWND(raw_hwnd.0 as *mut std::ffi::c_void);
-            let dark_val = BOOL::from(true);
-            let pref: u32 = DWMWCP_ROUND.0 as u32;
+            let pref: u32 = DWMWCP_DONOTROUND.0 as u32;
             unsafe {
-                let _ = DwmSetWindowAttribute(
-                    hwnd,
-                    DWMWA_USE_IMMERSIVE_DARK_MODE,
-                    &dark_val as *const _ as *const _,
-                    std::mem::size_of::<BOOL>() as u32,
-                );
                 let _ = DwmSetWindowAttribute(
                     hwnd,
                     DWMWA_WINDOW_CORNER_PREFERENCE,

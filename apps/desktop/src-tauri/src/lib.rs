@@ -192,8 +192,8 @@ fn send_windows_notification(title: String, body: String) {
 // ── v2.0: Independent Always-On-Top Floating Dynamic Island Window ──────────────
 
 fn position_island_top_center(island: &WebviewWindow, width: f64, height: f64) {
-    let w = width.clamp(220.0, 560.0);
-    let h = height.clamp(40.0, 320.0);
+    let w = width.clamp(220.0, 520.0);
+    let h = height.clamp(48.0, 320.0);
     let _ = island.set_size(Size::Logical(LogicalSize::new(w, h)));
     let monitor = island
         .current_monitor()
@@ -206,7 +206,7 @@ fn position_island_top_center(island: &WebviewWindow, width: f64, height: f64) {
         let scale = mon.scale_factor();
         let w_px = (w * scale) as i32;
         let x = mon_pos.x + ((mon_size.width as i32) - w_px) / 2;
-        let y = mon_pos.y + (10.0 * scale) as i32;
+        let y = mon_pos.y + (6.0 * scale) as i32;
         let _ = island.set_position(Position::Physical(PhysicalPosition::new(x, y)));
     }
     win11_native::apply_island_surface(island);
@@ -242,11 +242,13 @@ fn toggle_island_visible(app: AppHandle) -> bool {
         let cur = island.is_visible().unwrap_or(false);
         if cur {
             let _ = island.hide();
+            let _ = app.emit_to("island", "kyan:island-pinned", false);
             return false;
         } else {
             let _ = island.set_always_on_top(true);
             let _ = island.show();
             win11_native::apply_island_surface(&island);
+            let _ = app.emit_to("island", "kyan:island-pinned", true);
             return true;
         }
     }
@@ -493,10 +495,12 @@ fn setup_tray(app: &AppHandle) -> tauri::Result<()> {
                 if let Some(island) = app.get_webview_window("island") {
                     if island.is_visible().unwrap_or(false) {
                         let _ = island.hide();
+                        let _ = app.emit_to("island", "kyan:island-pinned", false);
                     } else {
                         let _ = island.set_always_on_top(true);
                         let _ = island.show();
                         win11_native::apply_island_surface(&island);
+                        let _ = app.emit_to("island", "kyan:island-pinned", true);
                     }
                 }
             }
@@ -640,10 +644,12 @@ fn setup_global_shortcuts(app: &AppHandle) {
                 if let Some(island) = app.get_webview_window("island") {
                     if island.is_visible().unwrap_or(false) {
                         let _ = island.hide();
+                        let _ = app.emit_to("island", "kyan:island-pinned", false);
                     } else {
                         let _ = island.set_always_on_top(true);
                         let _ = island.show();
                         win11_native::apply_island_surface(&island);
+                        let _ = app.emit_to("island", "kyan:island-pinned", true);
                     }
                 }
             }
@@ -725,8 +731,9 @@ pub fn run() {
                 let _ = set_window_vibrancy_mode(window, false);
             }
             if let Some(island) = app.get_webview_window("island") {
-                position_island_top_center(&island, 360.0, 48.0);
+                position_island_top_center(&island, 260.0, 64.0);
                 let _ = island.set_always_on_top(true);
+                let _ = island.hide();
             }
             if let Some(watch) = app.try_state::<ClipboardWatchState>() {
                 watch.start(app.handle().clone());
