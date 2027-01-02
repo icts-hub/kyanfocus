@@ -439,6 +439,8 @@ async fn restore_hosts_guard() -> HostsGuardResult {
         .await
         .unwrap_or(HostsGuardResult {
             active: false,
+            applied_domains: Vec::new(),
+            needs_admin_elevation: false,
             message: "hosts 还原失败".to_string(),
         })
 }
