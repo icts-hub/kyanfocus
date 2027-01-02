@@ -16,7 +16,11 @@ import com.kyanfocus.domain.PlanImporter
 import com.kyanfocus.domain.SubjectCode
 import com.kyanfocus.domain.SyncSettings
 import com.kyanfocus.domain.VocabPassagesMobile
+import com.kyanfocus.supervision.AicyNotificationHelper
 import com.kyanfocus.supervision.FocusLockManager
+import com.kyanfocus.supervision.StudyAppCategory
+import com.kyanfocus.supervision.StudyAppTracker
+import com.kyanfocus.supervision.StudyAppUsageSnapshot
 import com.kyanfocus.widget.KyanFocusWidgetProvider
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -79,6 +83,18 @@ class KyanRepository(private val context: Context) {
     private val _mobileSessions = MutableStateFlow(loadMobileSessions())
     val mobileSessions: StateFlow<List<MobileFocusSession>> = _mobileSessions.asStateFlow()
 
+    private val _studyAppUsage = MutableStateFlow(
+        StudyAppUsageSnapshot(
+            dateIso = LocalDate.now().toString(),
+            hasPermission = false,
+            vocabSeconds = 0L,
+            readingSeconds = 0L,
+            thresholdMinutes = _settings.value.autoVocabCheckinMinutes,
+            appBreakdown = emptyList()
+        )
+    )
+    val studyAppUsage: StateFlow<StudyAppUsageSnapshot> = _studyAppUsage.asStateFlow()
+
     init {
         FocusLockManager.setUserAllowedPackages(_allowedLockPackages.value)
         FocusLockManager.setDndAutoLinkEnabled(_settings.value.dndAutoLink)
@@ -123,6 +139,7 @@ class KyanRepository(private val context: Context) {
             .putBoolean(KEY_DND_AUTO_LINK, next.dndAutoLink)
             .putBoolean(KEY_FACE_DOWN_LOCK, next.faceDownAutoLock)
             .putBoolean(KEY_QUIZ_GATE, next.entertainmentQuizGate)
+            .putInt(KEY_AUTO_VOCAB_MINS, next.autoVocabCheckinMinutes)
             .apply()
         FocusLockManager.setDndAutoLinkEnabled(next.dndAutoLink)
         KyanFocusWidgetProvider.refreshAll(context)
@@ -330,6 +347,154 @@ class KyanRepository(private val context: Context) {
         _mobileSessions.value = next
         saveMobileSessions(next)
         onLocalStateChanged?.invoke()
+    }
+
+    /**
+     * Reconcile today's UsageStats from vocab & reading apps (墨墨 / 不背单词 / 扇贝 / 欧路 / 微信读书 / WPS):
+     * - Idempotently upserts daily mobile sessions so Desktop heatmap & timeline reflect phone study time.
+     * - Automatically completes today's English vocab task & closes inner English ring once threshold is met.
+     * - Fires a single one-time Aicy Ring pulse per day when auto-checkin triggers.
+     */
+    fun reconcileStudyAppUsage(
+        appContext: Context = context,
+        notifyOnAutoCheckin: Boolean = true
+    ): StudyAppUsageSnapshot {
+        val today = LocalDate.now()
+        val todayIso = today.toString()
+        val threshold = _settings.value.autoVocabCheckinMinutes
+        val snap = StudyAppTracker.queryTodayUsage(appContext, threshold, today)
+        _studyAppUsage.value = snap
+
+        if (!snap.hasPermission) return snap
+
+        var stateMutated = false
+        var sessions = _mobileSessions.value
+        val nowIso = Instant.now().toString()
+
+        // 1. Upsert daily vocab session (墨墨 / 不背单词 / 扇贝 / 欧路 / AnkiDroid)
+        if (snap.vocabMinutes >= 3) {
+            val vocabId = "fs-mob-auto-vocab-$todayIso"
+            val topVocab = snap.appBreakdown
+                .firstOrNull { it.category == StudyAppCategory.VOCAB }
+                ?.displayName ?: "背词联动"
+            val newSec = snap.vocabSeconds.toInt().coerceAtLeast(180)
+            val existing = sessions.firstOrNull { it.id == vocabId }
+            val crossedThresholdNow =
+                snap.vocabThresholdMet && (existing == null || existing.actualSeconds < threshold * 60)
+            if (existing == null || newSec - existing.actualSeconds >= 120 || crossedThresholdNow) {
+                val rec = MobileFocusSession(
+                    id = vocabId,
+                    taskTitle = "无感背词 · $topVocab ${snap.vocabMinutes}m",
+                    planDate = todayIso,
+                    subject = SubjectCode.ENGLISH1,
+                    mode = "auto_link",
+                    activityType = "practice",
+                    plannedMinutes = threshold.coerceAtLeast(snap.vocabMinutes),
+                    actualSeconds = maxOf(existing?.actualSeconds ?: 0, newSec),
+                    status = "completed",
+                    startedAt = existing?.startedAt?.ifBlank { nowIso } ?: nowIso,
+                    endedAt = nowIso,
+                    interrupted = false
+                )
+                sessions = (listOf(rec) + sessions.filterNot { it.id == vocabId }).take(60)
+                stateMutated = true
+            }
+        }
+
+        // 2. Upsert daily reading/study session (微信读书 / WPS / Obsidian / MOOC)
+        if (snap.readingMinutes >= 5) {
+            val readId = "fs-mob-auto-reading-$todayIso"
+            val topRead = snap.appBreakdown
+                .firstOrNull { it.category == StudyAppCategory.READING_STUDY }
+                ?.displayName ?: "手机阅读"
+            val subj = if (topRead.contains("读书") || topRead.contains("扇贝")) {
+                SubjectCode.ENGLISH1
+            } else {
+                SubjectCode.MECH841
+            }
+            val newSec = snap.readingSeconds.toInt().coerceAtLeast(300)
+            val existing = sessions.firstOrNull { it.id == readId }
+            if (existing == null || newSec - existing.actualSeconds >= 180) {
+                val rec = MobileFocusSession(
+                    id = readId,
+                    taskTitle = "无感阅读 · $topRead ${snap.readingMinutes}m",
+                    planDate = todayIso,
+                    subject = subj,
+                    mode = "auto_link",
+                    activityType = "practice",
+                    plannedMinutes = snap.readingMinutes,
+                    actualSeconds = maxOf(existing?.actualSeconds ?: 0, newSec),
+                    status = "completed",
+                    startedAt = existing?.startedAt?.ifBlank { nowIso } ?: nowIso,
+                    endedAt = nowIso,
+                    interrupted = false
+                )
+                sessions = (listOf(rec) + sessions.filterNot { it.id == readId }).take(60)
+                stateMutated = true
+            }
+        }
+
+        if (stateMutated) {
+            _mobileSessions.value = sessions
+            saveMobileSessions(sessions)
+        }
+
+        // 3. Auto-check today's English vocab task & close inner ring once threshold is reached!
+        var autoCheckedTaskNow = false
+        if (snap.vocabThresholdMet) {
+            val currentTasks = _tasks.value
+            val targetTask = currentTasks.firstOrNull { t ->
+                !t.completed && t.subject == SubjectCode.ENGLISH1 &&
+                    (t.title.contains("词") || t.title.contains("背") || t.title.contains("vocab", ignoreCase = true))
+            } ?: currentTasks.firstOrNull { t ->
+                !t.completed && t.subject == SubjectCode.ENGLISH1
+            }
+
+            if (targetTask != null) {
+                val nextTasks = currentTasks.map { t ->
+                    if (t.id == targetTask.id) t.copy(completed = true) else t
+                }
+                _tasks.value = nextTasks
+                saveTasks(nextTasks)
+                recomputeRings(nextTasks)
+                autoCheckedTaskNow = true
+                stateMutated = true
+            }
+        }
+
+        // Ensure inner English ring reflects live vocab progress even before reaching 100%
+        if (threshold > 0 && snap.vocabMinutes > 0) {
+            val vocabRatio = (snap.vocabMinutes.toFloat() / threshold.toFloat()).coerceIn(0f, 1f)
+            val cur = _ringProgress.value
+            if (vocabRatio > cur.third + 0.01f) {
+                _ringProgress.value = Triple(cur.first, cur.second, vocabRatio)
+                prefs.edit().putFloat(KEY_RING_ENG, vocabRatio).apply()
+                KyanFocusWidgetProvider.refreshAll(appContext)
+            }
+        }
+
+        if (snap.vocabThresholdMet && notifyOnAutoCheckin) {
+            val lastNotified = prefs.getString(KEY_AUTO_VOCAB_NOTIFIED_DATE, "")
+            if (lastNotified != todayIso) {
+                prefs.edit().putString(KEY_AUTO_VOCAB_NOTIFIED_DATE, todayIso).apply()
+                val topVocab = snap.appBreakdown
+                    .firstOrNull { it.category == StudyAppCategory.VOCAB }
+                    ?.displayName ?: "背词 App"
+                AicyNotificationHelper.fireAicyPulse(
+                    context = appContext,
+                    title = "英语内环已自动闭合 · $topVocab ${snap.vocabMinutes}m",
+                    body = "已自动点亮今日英语单词打卡并同步回电脑端热力图",
+                    isWarning = false
+                )
+            }
+        }
+
+        if (stateMutated || autoCheckedTaskNow) {
+            KyanFocusWidgetProvider.refreshAll(appContext)
+            onLocalStateChanged?.invoke()
+        }
+
+        return snap
     }
 
     fun exportFullLocalBackupJson(): String {
@@ -794,7 +959,8 @@ class KyanRepository(private val context: Context) {
         dailyEntertainmentQuotaMinutes = prefs.getInt(KEY_DAILY_QUOTA_MINS, 30),
         dndAutoLink = prefs.getBoolean(KEY_DND_AUTO_LINK, false),
         faceDownAutoLock = prefs.getBoolean(KEY_FACE_DOWN_LOCK, false),
-        entertainmentQuizGate = prefs.getBoolean(KEY_QUIZ_GATE, true)
+        entertainmentQuizGate = prefs.getBoolean(KEY_QUIZ_GATE, true),
+        autoVocabCheckinMinutes = prefs.getInt(KEY_AUTO_VOCAB_MINS, 15)
     )
 
     private fun loadRingProgress(): Triple<Float, Float, Float> = Triple(
@@ -1137,6 +1303,8 @@ class KyanRepository(private val context: Context) {
         private const val KEY_DND_AUTO_LINK = "dnd_auto_link"
         private const val KEY_FACE_DOWN_LOCK = "face_down_auto_lock"
         private const val KEY_QUIZ_GATE = "entertainment_quiz_gate"
+        private const val KEY_AUTO_VOCAB_MINS = "auto_vocab_checkin_mins"
+        private const val KEY_AUTO_VOCAB_NOTIFIED_DATE = "auto_vocab_notified_date"
         private const val KEY_CONTEXT_VOCAB_JSON = "context_vocab_json"
         private const val KEY_CUSTOM_PASSAGES_JSON = "custom_passages_json"
         private const val KEY_COMPLETED_PASSAGES_JSON = "completed_passages_json"

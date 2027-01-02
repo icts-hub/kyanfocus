@@ -15,12 +15,27 @@ class KyanAccessibilityService : AccessibilityService() {
 
     private var lastPullBackMs: Long = 0L
     private var lastQuotaCheckMs: Long = 0L
+    private var lastStudySyncMs: Long = 0L
+    private var lastObservedPackage: String? = null
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (event == null || event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
         val pkg = event.packageName?.toString() ?: return
         val now = System.currentTimeMillis()
         val app = application as? KyanFocusApplication
+        val prevPkg = lastObservedPackage
+        lastObservedPackage = pkg
+
+        // Zero-friction vocab/reading app auto-reconcile when exiting or studying in 墨墨/不背/欧路/微信读书
+        if (app != null && app.repository.settings.value.autoVocabCheckinMinutes > 0) {
+            val leftStudyApp = prevPkg != pkg && StudyAppTracker.isTrackedStudyPackage(prevPkg)
+            val inStudyApp = StudyAppTracker.isTrackedStudyPackage(pkg)
+            val minGap = if (leftStudyApp) 15_000L else 90_000L
+            if ((leftStudyApp || inStudyApp) && now - lastStudySyncMs >= minGap) {
+                lastStudySyncMs = now
+                app.repository.reconcileStudyAppUsage(this, notifyOnAutoCheckin = true)
+            }
+        }
 
         if (FocusLockManager.isLocked) {
             if (FocusLockManager.isPackageAllowedDuringLock(pkg)) return

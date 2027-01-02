@@ -67,6 +67,7 @@ fun SupervisionSettingsScreen(
     val colors = LocalKyanColors.current
     val context = LocalContext.current
     val settings by repository.settings.collectAsState()
+    val studyUsage by repository.studyAppUsage.collectAsState()
     val activePlan by repository.activePlan.collectAsState()
     val allowedLockPkgs by repository.allowedLockPackages.collectAsState()
     val githubStatus by gitHubSyncClient.connectionState.collectAsState()
@@ -128,6 +129,7 @@ fun SupervisionSettingsScreen(
 
     LaunchedEffect(Unit) {
         audit = UsageStatsHelper.auditPermissions(context)
+        repository.reconcileStudyAppUsage(context, notifyOnAutoCheckin = false)
     }
 
     LazyColumn(
@@ -272,6 +274,89 @@ fun SupervisionSettingsScreen(
                             repository.updateSettings(
                                 settings.copy(entertainmentQuizGate = !settings.entertainmentQuizGate)
                             )
+                        }
+                    )
+                }
+            }
+        }
+
+        // 2.2 Passive Vocab & Reading App Auto-Link (墨墨 / 不背单词 / 扇贝 / 欧路 / 微信读书 / WPS)
+        item {
+            KyanGroupedCard(padding = PaddingValues(16.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "背词与阅读 App 自动消环",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = colors.textPrimary
+                    )
+                    Text(
+                        text = if (settings.autoVocabCheckinMinutes > 0) {
+                            if (studyUsage.vocabThresholdMet) "今日已达标 · ${studyUsage.vocabMinutes}m"
+                            else "今日 ${studyUsage.vocabMinutes}/${settings.autoVocabCheckinMinutes}m"
+                        } else "已关",
+                        fontSize = 12.sp,
+                        color = colors.accentBlue
+                    )
+                }
+                Spacer(Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    listOf(0 to "关", 10 to "10m", 15 to "15m", 20 to "20m", 30 to "30m").forEach { (mins, lbl) ->
+                        KyanSpringPillButton(
+                            text = lbl,
+                            primary = settings.autoVocabCheckinMinutes == mins,
+                            onClick = {
+                                repository.updateSettings(settings.copy(autoVocabCheckinMinutes = mins))
+                                repository.reconcileStudyAppUsage(context, notifyOnAutoCheckin = true)
+                            },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                KyanHairline()
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    val detail = if (!studyUsage.hasPermission) {
+                        "授权「使用情况访问」即可自动识别墨墨 / 不背单词 / 欧路 / 微信读书"
+                    } else if (studyUsage.appBreakdown.isEmpty()) {
+                        "今日暂未检测到背词 / 阅读 App 使用记录"
+                    } else {
+                        studyUsage.appBreakdown.take(4).joinToString(" · ") {
+                            "${it.displayName} ${it.minutes}m"
+                        }
+                    }
+                    Text(
+                        text = detail,
+                        fontSize = 11.sp,
+                        color = colors.textTertiary,
+                        modifier = Modifier.weight(1f)
+                    )
+                    KyanSpringPillButton(
+                        text = if (!studyUsage.hasPermission) "去授权" else "立即同步",
+                        primary = false,
+                        onClick = {
+                            if (!studyUsage.hasPermission) {
+                                UsageStatsHelper.openUsageAccessSettings(context)
+                            } else {
+                                val snap = repository.reconcileStudyAppUsage(context, notifyOnAutoCheckin = true)
+                                Toast.makeText(
+                                    context,
+                                    "已更新：背词 ${snap.vocabMinutes}m · 阅读 ${snap.readingMinutes}m",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            }
                         }
                     )
                 }

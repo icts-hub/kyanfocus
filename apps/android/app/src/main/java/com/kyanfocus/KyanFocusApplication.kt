@@ -105,6 +105,7 @@ class KyanFocusApplication : Application() {
         if (cfg.supabaseUrl.isNotBlank() && cfg.supabaseAnonKey.isNotBlank()) {
             realtimeClient.connect(cfg)
         }
+        repository.reconcileStudyAppUsage(this, notifyOnAutoCheckin = false)
     }
 
     fun syncFaceDownSensor(enabled: Boolean) {
@@ -115,6 +116,7 @@ class KyanFocusApplication : Application() {
     fun onAppForegrounded() {
         val cfg = repository.settings.value
         syncFaceDownSensor(cfg.faceDownAutoLock)
+        repository.reconcileStudyAppUsage(this, notifyOnAutoCheckin = true)
         if (cfg.isGitHubSyncReady()) {
             gitHubSyncClient.triggerImmediateCheck(cfg) {
                 repository.buildCloudPlanPayload("github-sync")

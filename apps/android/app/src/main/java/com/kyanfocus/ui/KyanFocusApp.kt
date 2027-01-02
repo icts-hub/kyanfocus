@@ -1,6 +1,5 @@
 package com.kyanfocus.ui
 
-import android.net.Uri
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -33,6 +32,7 @@ import androidx.compose.ui.unit.sp
 import com.kyanfocus.data.GitHubSyncClient
 import com.kyanfocus.data.KyanRepository
 import com.kyanfocus.data.SupabaseRealtimeClient
+import com.kyanfocus.domain.IncomingSharePayload
 import com.kyanfocus.domain.OtaManifest
 import com.kyanfocus.ota.AndroidOtaUpdater
 import com.kyanfocus.ota.OtaCheckResult
@@ -51,10 +51,8 @@ fun KyanFocusApp(
     repository: KyanRepository,
     gitHubSyncClient: GitHubSyncClient,
     realtimeClient: SupabaseRealtimeClient,
-    incomingSharedImageUri: Uri?,
-    onConsumedSharedImage: () -> Unit,
-    incomingSharedText: String? = null,
-    onConsumedSharedText: () -> Unit = {},
+    incomingShare: IncomingSharePayload?,
+    onConsumedIncomingShare: () -> Unit,
     isMultiWindowMode: Boolean = false
 ) {
     val settings by repository.settings.collectAsState()
@@ -81,8 +79,8 @@ fun KyanFocusApp(
         var pendingOtaManifest by remember { mutableStateOf<OtaManifest?>(null) }
 
         // If user shared a screenshot or text snippet from any Android app, jump straight to Mistakes & AI Bridge!
-        LaunchedEffect(incomingSharedImageUri, incomingSharedText) {
-            if (incomingSharedImageUri != null || !incomingSharedText.isNullOrBlank()) {
+        LaunchedEffect(incomingShare) {
+            if (incomingShare != null) {
                 selectedTab = 1
                 forceFullTabsInSmallWindow = true
             }
@@ -167,10 +165,8 @@ fun KyanFocusApp(
                     )
                     1 -> MistakesAiScreen(
                         repository = repository,
-                        incomingSharedImageUri = incomingSharedImageUri,
-                        onConsumedSharedImage = onConsumedSharedImage,
-                        incomingSharedText = incomingSharedText,
-                        onConsumedSharedText = onConsumedSharedText
+                        incomingShare = incomingShare,
+                        onConsumedIncomingShare = onConsumedIncomingShare
                     )
                     else -> SupervisionSettingsScreen(
                         repository = repository,

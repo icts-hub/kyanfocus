@@ -1282,11 +1282,52 @@ export const useKyanStore = create<KyanStoreState>()(
           };
         }
 
+        // Merge completed task IDs & auto-close matching English vocab task when Android auto-vocab link reached threshold
+        const nextCompletedTaskIds: Record<string, boolean> = {
+          ...s.completedTaskIds,
+          ...(row.completed_task_ids ?? {})
+        };
+        const autoVocabSessions = nextSessions.filter(
+          (rec) =>
+            typeof rec.id === 'string' &&
+            rec.id.startsWith('fs-mob-auto-vocab-') &&
+            rec.subject === 'english1' &&
+            (rec.actualSeconds ?? 0) >= 600
+        );
+        if (autoVocabSessions.length > 0) {
+          const previewSched = generateFullSchedule(
+            nextSyllabus as unknown as Record<string, unknown>,
+            {
+              overloadDates: (row.overload_dates as Record<string, OverloadMode>) ?? s.overloadDates,
+              shelvedRanges: Array.isArray(row.shelved_ranges) ? row.shelved_ranges : s.shelvedRanges,
+              mistakeCards: nextMistakes,
+              asOfDate: s.selectedDate,
+              autoCalendar: true
+            }
+          );
+          for (const rec of autoVocabSessions) {
+            const day = previewSched.days.find((d) => d.date === rec.planDate);
+            if (!day) continue;
+            const vocabTask =
+              day.tasks.find(
+                (t) =>
+                  t.subject === 'english1' &&
+                  t.tier === 'core' &&
+                  (t.title.includes('词') ||
+                    t.title.includes('背') ||
+                    (t.unitKey ?? '').includes('vocab'))
+              ) ?? day.tasks.find((t) => t.subject === 'english1' && t.tier === 'core');
+            if (vocabTask) {
+              nextCompletedTaskIds[vocabTask.id] = true;
+            }
+          }
+        }
+
         set({
           activeSyllabus: nextSyllabus,
           shelvedRanges: Array.isArray(row.shelved_ranges) ? row.shelved_ranges : s.shelvedRanges,
           overloadDates: (row.overload_dates as Record<string, OverloadMode>) ?? s.overloadDates,
-          completedTaskIds: { ...s.completedTaskIds, ...(row.completed_task_ids ?? {}) },
+          completedTaskIds: nextCompletedTaskIds,
           actualMinutesByDate: mergedActual,
           mistakes: nextMistakes,
           thoughts: nextThoughts,
@@ -1302,7 +1343,11 @@ export const useKyanStore = create<KyanStoreState>()(
           dirtySyncPending: false,
           syncStatus: 'synced'
         });
-        get().showToast(`已自动同步来自手机端的最新进度（${row.plan_name}）`);
+        get().showToast(
+          autoVocabSessions.length > 0
+            ? `已同步手机端进度（含背词 App 无感消环 · ${row.plan_name}）`
+            : `已自动同步来自手机端的最新进度（${row.plan_name}）`
+        );
       },
 
       toggleTaskComplete: (task) => {

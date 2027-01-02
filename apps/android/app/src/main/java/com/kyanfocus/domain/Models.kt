@@ -86,6 +86,14 @@ data class OtaManifest(
     val sha256: String
 )
 
+data class IncomingSharePayload(
+    val text: String? = null,
+    val subjectTitle: String? = null,
+    val imageUri: android.net.Uri? = null,
+    val sourceAppLabel: String? = null,
+    val fromProcessText: Boolean = false
+)
+
 data class SyncSettings(
     val githubRepo: String = "icts-hub/kyanfocus-data",
     val githubToken: String = "",
@@ -101,7 +109,8 @@ data class SyncSettings(
     val dailyEntertainmentQuotaMinutes: Int = 30, // 0 = disabled
     val dndAutoLink: Boolean = false,
     val faceDownAutoLock: Boolean = false,
-    val entertainmentQuizGate: Boolean = true
+    val entertainmentQuizGate: Boolean = true,
+    val autoVocabCheckinMinutes: Int = 15 // 0 = disabled; 墨墨/不背/扇贝/欧路达标自动消环
 ) {
     fun isGitHubSyncReady(): Boolean =
         githubRepo.trim().contains("/") && githubToken.trim().length >= 8

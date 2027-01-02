@@ -12,8 +12,8 @@ android {
         applicationId = "com.kyanfocus.android"
         minSdk = 26
         targetSdk = 35
-        versionCode = 20301
-        versionName = "2.3.1"
+        versionCode = 20400
+        versionName = "2.4.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {

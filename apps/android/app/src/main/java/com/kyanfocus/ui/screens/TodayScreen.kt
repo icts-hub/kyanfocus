@@ -48,6 +48,7 @@ import com.kyanfocus.domain.KaoyanCalendar
 import com.kyanfocus.domain.MasteryLevel
 import com.kyanfocus.domain.MobileTask
 import com.kyanfocus.supervision.FocusLockManager
+import com.kyanfocus.supervision.UsageStatsHelper
 import com.kyanfocus.ui.components.KyanGroupedCard
 import com.kyanfocus.ui.components.KyanHairline
 import com.kyanfocus.ui.components.KyanHaptics
@@ -70,7 +71,12 @@ fun TodayScreen(
     val tasks by repository.tasks.collectAsState()
     val mistakes by repository.mistakes.collectAsState()
     val settings by repository.settings.collectAsState()
+    val studyUsage by repository.studyAppUsage.collectAsState()
     val (outerMath, middleMech, innerEng) = repository.ringProgress.collectAsState().value
+
+    LaunchedEffect(settings.autoVocabCheckinMinutes) {
+        repository.reconcileStudyAppUsage(context, notifyOnAutoCheckin = false)
+    }
 
     val today = LocalDate.now()
     val daysLeft = KaoyanCalendar.daysUntilExam(today, activePlan.examDate)
@@ -223,6 +229,65 @@ fun TodayScreen(
                             RingMetricRow(activePlan.math1Name, "${(outerMath * 100).toInt()}%", colors.ringOuter)
                             RingMetricRow(activePlan.mech841Name, "${(middleMech * 100).toInt()}%", colors.ringMiddle)
                             RingMetricRow(activePlan.english1Name, "${(innerEng * 100).toInt()}%", colors.ringInner)
+                        }
+                    }
+
+                    if (settings.autoVocabCheckinMinutes > 0) {
+                        Spacer(Modifier.height(12.dp))
+                        KyanHairline()
+                        Spacer(Modifier.height(10.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                val topSummary = if (!studyUsage.hasPermission) {
+                                    "墨墨 / 不背单词 / 欧路 / 微信读书"
+                                } else if (studyUsage.appBreakdown.isEmpty()) {
+                                    "背词满 ${settings.autoVocabCheckinMinutes}m 自动闭合英语内环"
+                                } else {
+                                    studyUsage.appBreakdown.take(3).joinToString(" · ") {
+                                        "${it.displayName} ${it.minutes}m"
+                                    }
+                                }
+                                Text(
+                                    text = if (studyUsage.vocabThresholdMet) {
+                                        "无感联动 · 英语内环已自动闭合"
+                                    } else {
+                                        "无感联动 · 背词 ${studyUsage.vocabMinutes}/${settings.autoVocabCheckinMinutes}m"
+                                    },
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = if (studyUsage.vocabThresholdMet) colors.accentBlue else colors.textPrimary
+                                )
+                                Text(
+                                    text = topSummary,
+                                    fontSize = 11.sp,
+                                    color = colors.textTertiary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+
+                            Text(
+                                text = if (!studyUsage.hasPermission) "去授权" else "刷新",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = colors.accentBlue,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(colors.accentBlue.copy(alpha = 0.10f))
+                                    .clickable {
+                                        KyanHaptics.tick(context)
+                                        if (!studyUsage.hasPermission) {
+                                            UsageStatsHelper.openUsageAccessSettings(context)
+                                        } else {
+                                            repository.reconcileStudyAppUsage(context, notifyOnAutoCheckin = true)
+                                        }
+                                    }
+                                    .padding(horizontal = 10.dp, vertical = 4.dp)
+                            )
                         }
                     }
                 }
