@@ -6,7 +6,7 @@ import {
   prepareSafeOtaRestart
 } from './tauriBridge';
 
-export const APP_CURRENT_VERSION = '2.0.2';
+export const APP_CURRENT_VERSION = '2.0.3';
 export const DEFAULT_LATEST_JSON_URL =
   'https://github.com/icts-hub/kyanfocus/releases/latest/download/latest.json';
 

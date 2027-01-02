@@ -66,6 +66,7 @@ export function FloatingIslandApp() {
   const [manuallyPinned, setManuallyPinned] = useState(false);
   const [hiddenByUser, setHiddenByUser] = useState(false);
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const lastLayoutKeyRef = useRef<string>('hidden');
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', 'dark');
@@ -154,6 +155,10 @@ export function FloatingIslandApp() {
 
   // Resize transparent native frame with comfortable shadow padding so corners never clip
   useEffect(() => {
+    const layoutKey = `${mode}:${drillRevealed ? 1 : 0}`;
+    if (lastLayoutKeyRef.current === layoutKey) return;
+    lastLayoutKeyRef.current = layoutKey;
+
     if (mode === 'hidden') {
       void setIslandLayoutNative(256, 62, false, false);
     } else if (mode === 'warning') {

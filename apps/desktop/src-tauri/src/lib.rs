@@ -30,31 +30,43 @@ struct WindowModeState {
 }
 
 #[tauri::command]
-fn get_smtc_status() -> SmtcStatus {
-    smtc::query_smtc_status()
+async fn get_smtc_status() -> SmtcStatus {
+    tauri::async_runtime::spawn_blocking(smtc::query_smtc_status)
+        .await
+        .unwrap_or(SmtcStatus {
+            available: false,
+            is_playing: false,
+            title: String::new(),
+            artist: String::new(),
+            source_app: String::new(),
+        })
 }
 
 #[tauri::command]
-fn smtc_media_action(action: String) -> Result<bool, String> {
-    smtc::perform_smtc_action(&action)
+async fn smtc_media_action(action: String) -> Result<bool, String> {
+    tauri::async_runtime::spawn_blocking(move || smtc::perform_smtc_action(&action))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
-fn set_window_vibrancy_mode(window: WebviewWindow, dark: bool) -> Result<(), String> {
+async fn set_window_vibrancy_mode(window: WebviewWindow, dark: bool) -> Result<(), String> {
     win11_native::apply_win11_surface(&window, dark);
     Ok(())
 }
 
 #[tauri::command]
-fn set_window_topmost(
+async fn set_window_topmost(
+    app: AppHandle,
     window: WebviewWindow,
-    mode: State<'_, WindowModeState>,
     topmost: bool,
 ) -> Result<(), String> {
     window
         .set_always_on_top(topmost)
         .map_err(|e| e.to_string())?;
-    mode.always_on_top.store(topmost, Ordering::Relaxed);
+    if let Some(mode) = app.try_state::<WindowModeState>() {
+        mode.always_on_top.store(topmost, Ordering::Relaxed);
+    }
     Ok(())
 }
 
@@ -69,17 +81,15 @@ fn build_window_state(window: &WebviewWindow, mode: Option<&WindowModeState>) ->
 }
 
 #[tauri::command]
-fn get_window_state(
-    window: WebviewWindow,
-    mode: State<'_, WindowModeState>,
-) -> WindowStateSnapshot {
-    build_window_state(&window, Some(&mode))
+async fn get_window_state(app: AppHandle, window: WebviewWindow) -> WindowStateSnapshot {
+    let mode = app.try_state::<WindowModeState>();
+    build_window_state(&window, mode.as_deref())
 }
 
 #[tauri::command]
-fn toggle_window_maximize(
+async fn toggle_window_maximize(
+    app: AppHandle,
     window: WebviewWindow,
-    mode: State<'_, WindowModeState>,
 ) -> Result<WindowStateSnapshot, String> {
     if window.is_fullscreen().unwrap_or(false) {
         let _ = window.set_fullscreen(false);
@@ -90,13 +100,14 @@ fn toggle_window_maximize(
         window.maximize().map_err(|e| e.to_string())?;
     }
     win11_native::sync_win11_corners(&window);
-    Ok(build_window_state(&window, Some(&mode)))
+    let mode = app.try_state::<WindowModeState>();
+    Ok(build_window_state(&window, mode.as_deref()))
 }
 
 #[tauri::command]
-fn toggle_window_fullscreen(
+async fn toggle_window_fullscreen(
+    app: AppHandle,
     window: WebviewWindow,
-    mode: State<'_, WindowModeState>,
 ) -> Result<WindowStateSnapshot, String> {
     let currently_fs = window.is_fullscreen().unwrap_or(false);
     if !currently_fs && window.is_maximized().unwrap_or(false) {
@@ -106,13 +117,14 @@ fn toggle_window_fullscreen(
         .set_fullscreen(!currently_fs)
         .map_err(|e| e.to_string())?;
     win11_native::sync_win11_corners(&window);
-    Ok(build_window_state(&window, Some(&mode)))
+    let mode = app.try_state::<WindowModeState>();
+    Ok(build_window_state(&window, mode.as_deref()))
 }
 
 #[tauri::command]
-fn set_window_fullscreen(
+async fn set_window_fullscreen(
+    app: AppHandle,
     window: WebviewWindow,
-    mode: State<'_, WindowModeState>,
     fullscreen: bool,
 ) -> Result<WindowStateSnapshot, String> {
     if fullscreen && window.is_maximized().unwrap_or(false) {
@@ -122,22 +134,26 @@ fn set_window_fullscreen(
         .set_fullscreen(fullscreen)
         .map_err(|e| e.to_string())?;
     win11_native::sync_win11_corners(&window);
-    Ok(build_window_state(&window, Some(&mode)))
+    let mode = app.try_state::<WindowModeState>();
+    Ok(build_window_state(&window, mode.as_deref()))
 }
 
 #[tauri::command]
-fn set_window_mini_mode(
+async fn set_window_mini_mode(
+    app: AppHandle,
     window: WebviewWindow,
-    mode: State<'_, WindowModeState>,
     mini: bool,
 ) -> Result<WindowStateSnapshot, String> {
+    let mode = app.try_state::<WindowModeState>();
     if mini {
         let _ = window.set_fullscreen(false);
         let _ = window.unmaximize();
         let _ = window.set_min_size(Some(Size::Logical(LogicalSize::new(340.0, 56.0))));
         let _ = window.set_size(Size::Logical(LogicalSize::new(456.0, 68.0)));
         let _ = window.set_always_on_top(true);
-        mode.always_on_top.store(true, Ordering::Relaxed);
+        if let Some(ref m) = mode {
+            m.always_on_top.store(true, Ordering::Relaxed);
+        }
         if let Ok(Some(mon)) = window.current_monitor() {
             let mon_size = mon.size();
             let scale = mon.scale_factor();
@@ -148,17 +164,19 @@ fn set_window_mini_mode(
         }
     } else {
         let _ = window.set_always_on_top(false);
-        mode.always_on_top.store(false, Ordering::Relaxed);
+        if let Some(ref m) = mode {
+            m.always_on_top.store(false, Ordering::Relaxed);
+        }
         let _ = window.set_min_size(Some(Size::Logical(LogicalSize::new(1020.0, 680.0))));
         let _ = window.set_size(Size::Logical(LogicalSize::new(1240.0, 800.0)));
         let _ = window.center();
     }
     win11_native::sync_win11_corners(&window);
-    Ok(build_window_state(&window, Some(&mode)))
+    Ok(build_window_state(&window, mode.as_deref()))
 }
 
 #[tauri::command]
-fn set_taskbar_focus_progress(
+async fn set_taskbar_focus_progress(
     window: WebviewWindow,
     state: String,
     completed: u64,
@@ -168,24 +186,28 @@ fn set_taskbar_focus_progress(
 }
 
 #[tauri::command]
-fn update_tray_tooltip(app: AppHandle, tooltip: String) {
+async fn update_tray_tooltip(app: AppHandle, tooltip: String) {
     if let Some(tray) = app.tray_by_id("kyanfocus-tray") {
         let _ = tray.set_tooltip(Some(tooltip));
     }
 }
 
 #[tauri::command]
-fn get_autostart_status() -> AutostartStatus {
-    win11_native::get_autostart_status()
+async fn get_autostart_status() -> AutostartStatus {
+    tauri::async_runtime::spawn_blocking(win11_native::get_autostart_status)
+        .await
+        .unwrap_or_else(|_| win11_native::get_autostart_status())
 }
 
 #[tauri::command]
-fn set_autostart_enabled(enable: bool) -> Result<AutostartStatus, String> {
-    win11_native::set_autostart_enabled(enable)
+async fn set_autostart_enabled(enable: bool) -> Result<AutostartStatus, String> {
+    tauri::async_runtime::spawn_blocking(move || win11_native::set_autostart_enabled(enable))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
-fn send_windows_notification(title: String, body: String) {
+async fn send_windows_notification(title: String, body: String) {
     win11_native::send_native_notification(&title, &body);
 }
 
@@ -213,7 +235,7 @@ fn position_island_top_center(island: &WebviewWindow, width: f64, height: f64) {
 }
 
 #[tauri::command]
-fn set_island_layout(
+async fn set_island_layout(
     app: AppHandle,
     width: f64,
     height: f64,
@@ -221,23 +243,23 @@ fn set_island_layout(
     focus: Option<bool>,
 ) -> bool {
     if let Some(island) = app.get_webview_window("island") {
+        if !visible {
+            let _ = island.hide();
+            return false;
+        }
         position_island_top_center(&island, width, height);
         let _ = island.set_always_on_top(true);
-        if visible {
-            let _ = island.show();
-            if focus.unwrap_or(false) {
-                let _ = island.set_focus();
-            }
-        } else {
-            let _ = island.hide();
+        let _ = island.show();
+        if focus.unwrap_or(false) {
+            let _ = island.set_focus();
         }
-        return visible;
+        return true;
     }
     false
 }
 
 #[tauri::command]
-fn toggle_island_visible(app: AppHandle) -> bool {
+async fn toggle_island_visible(app: AppHandle) -> bool {
     if let Some(island) = app.get_webview_window("island") {
         let cur = island.is_visible().unwrap_or(false);
         if cur {
@@ -256,7 +278,7 @@ fn toggle_island_visible(app: AppHandle) -> bool {
 }
 
 #[tauri::command]
-fn show_main_window(app: AppHandle) {
+async fn show_main_window(app: AppHandle) {
     if let Some(w) = app.get_webview_window("main") {
         let _ = w.unminimize();
         let _ = w.show();
@@ -265,12 +287,12 @@ fn show_main_window(app: AppHandle) {
 }
 
 #[tauri::command]
-fn emit_island_state(app: AppHandle, payload: serde_json::Value) {
+async fn emit_island_state(app: AppHandle, payload: serde_json::Value) {
     let _ = app.emit_to("island", "kyan:island-state", payload);
 }
 
 #[tauri::command]
-fn emit_island_action(app: AppHandle, action: serde_json::Value) {
+async fn emit_island_action(app: AppHandle, action: serde_json::Value) {
     let _ = app.emit_to("main", "kyan:island-action", action);
 }
 
@@ -287,63 +309,73 @@ fn get_clipboard_watch_enabled(watch: State<'_, ClipboardWatchState>) -> bool {
 }
 
 #[tauri::command]
-fn read_clipboard_image_now() -> Result<Option<ClipboardImageEvent>, String> {
-    clipboard_watch::read_clipboard_image_png()
+async fn read_clipboard_image_now() -> Result<Option<ClipboardImageEvent>, String> {
+    tauri::async_runtime::spawn_blocking(clipboard_watch::read_clipboard_image_png)
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 // ── v2.0: Task Workspace Launcher (PDF / Video / App / URL + Win11 Split Snap) ──
 
 #[tauri::command]
-fn pick_local_resource(mode: String) -> Result<Option<String>, String> {
-    workspace_launcher::pick_local_resource(&mode)
+async fn pick_local_resource(mode: String) -> Result<Option<String>, String> {
+    tauri::async_runtime::spawn_blocking(move || workspace_launcher::pick_local_resource(&mode))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
-fn launch_study_workspace(
+async fn launch_study_workspace(
     app: AppHandle,
     targets: Vec<String>,
     minimize_main: Option<bool>,
 ) -> WorkspaceLaunchResult {
-    workspace_launcher::launch_study_workspace(&app, &targets, minimize_main.unwrap_or(true))
+    let min = minimize_main.unwrap_or(true);
+    tauri::async_runtime::spawn_blocking(move || {
+        workspace_launcher::launch_study_workspace(&app, &targets, min)
+    })
+    .await
+    .unwrap_or_else(|e| WorkspaceLaunchResult {
+        opened_count: 0,
+        failed_targets: vec![],
+        message: format!("启动失败：{e}"),
+    })
 }
 
 #[tauri::command]
-fn snap_foreground_window(side: String) -> bool {
-    workspace_launcher::snap_foreground_window(&side)
+async fn snap_foreground_window(side: String) -> bool {
+    tauri::async_runtime::spawn_blocking(move || workspace_launcher::snap_foreground_window(&side))
+        .await
+        .unwrap_or(false)
 }
 
 // ── Phase 2: Win32 Focus Supervision + Safe Hosts Guard ─────────────────────────
 
 #[tauri::command]
-fn start_focus_guard(
-    app: AppHandle,
-    guard: State<'_, GuardState>,
-    config: GuardConfig,
-) -> GuardSnapshot {
-    guard.start(app, config)
+async fn start_focus_guard(app: AppHandle, config: GuardConfig) -> GuardSnapshot {
+    let guard = app.state::<GuardState>();
+    guard.start(app.clone(), config)
 }
 
 #[tauri::command]
-fn update_focus_guard_config(
-    app: AppHandle,
-    guard: State<'_, GuardState>,
-    config: GuardConfig,
-) -> GuardSnapshot {
+async fn update_focus_guard_config(app: AppHandle, config: GuardConfig) -> GuardSnapshot {
+    let guard = app.state::<GuardState>();
     guard.update_live_config(&app, config)
 }
 
 #[tauri::command]
-fn allow_offender_as_study(
+async fn allow_offender_as_study(
     app: AppHandle,
-    guard: State<'_, GuardState>,
     process_name: Option<String>,
     window_title: Option<String>,
 ) -> GuardSnapshot {
+    let guard = app.state::<GuardState>();
     guard.allow_offender_as_study(&app, process_name, window_title)
 }
 
 #[tauri::command]
-fn stop_focus_guard(app: AppHandle, guard: State<'_, GuardState>) -> GuardSnapshot {
+async fn stop_focus_guard(app: AppHandle) -> GuardSnapshot {
+    let guard = app.state::<GuardState>();
     guard.stop_and_cleanup(Some(&app))
 }
 
@@ -353,37 +385,46 @@ fn get_guard_snapshot(guard: State<'_, GuardState>) -> GuardSnapshot {
 }
 
 #[tauri::command]
-fn get_foreground_window_info() -> ForegroundWindowInfo {
-    monitor::query_foreground_window()
+async fn get_foreground_window_info() -> ForegroundWindowInfo {
+    tauri::async_runtime::spawn_blocking(monitor::query_foreground_window)
+        .await
+        .unwrap_or(ForegroundWindowInfo {
+            process_name: String::new(),
+            window_title: String::new(),
+            pid: 0,
+        })
 }
 
 #[tauri::command]
-fn list_running_window_apps() -> Vec<RunningWindowApp> {
-    monitor::list_running_window_apps()
+async fn list_running_window_apps() -> Vec<RunningWindowApp> {
+    tauri::async_runtime::spawn_blocking(monitor::list_running_window_apps)
+        .await
+        .unwrap_or_default()
 }
 
 #[tauri::command]
-fn resume_from_lock(app: AppHandle, guard: State<'_, GuardState>) -> GuardSnapshot {
+async fn resume_from_lock(app: AppHandle) -> GuardSnapshot {
+    let guard = app.state::<GuardState>();
     guard.resume_from_lock(&app)
 }
 
 #[tauri::command]
-fn unlock_with_abandon_reason(
+async fn unlock_with_abandon_reason(
     app: AppHandle,
-    guard: State<'_, GuardState>,
     reason: String,
 ) -> Result<GuardSnapshot, String> {
+    let guard = app.state::<GuardState>();
     guard.unlock_with_abandon_reason(&app, &reason)
 }
 
 #[tauri::command]
-fn trigger_guard_simulation(
+async fn trigger_guard_simulation(
     app: AppHandle,
-    guard: State<'_, GuardState>,
     stage: String,
     offender_process: Option<String>,
     offender_title: Option<String>,
 ) -> GuardSnapshot {
+    let guard = app.state::<GuardState>();
     guard.simulate_stage(
         &app,
         &stage,
@@ -393,62 +434,89 @@ fn trigger_guard_simulation(
 }
 
 #[tauri::command]
-fn restore_hosts_guard() -> HostsGuardResult {
-    hosts_guard::restore_hosts_clean()
+async fn restore_hosts_guard() -> HostsGuardResult {
+    tauri::async_runtime::spawn_blocking(hosts_guard::restore_hosts_clean)
+        .await
+        .unwrap_or(HostsGuardResult {
+            active: false,
+            message: "hosts 还原失败".to_string(),
+        })
 }
 
 // ── Phase 2: Alt+A Screen Capture & 2-Step Zero-Cost Web AI Clipboard Relay ─────
 
 #[tauri::command]
-fn capture_screen_for_snip() -> Result<ScreenCapturePayload, String> {
-    ai_bridge::capture_primary_screen_png()
+async fn capture_screen_for_snip() -> Result<ScreenCapturePayload, String> {
+    tauri::async_runtime::spawn_blocking(ai_bridge::capture_primary_screen_png)
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
-fn copy_image_to_clipboard(data_url: String) -> Result<bool, String> {
-    ai_bridge::copy_png_to_clipboard(&data_url)
+async fn copy_image_to_clipboard(data_url: String) -> Result<bool, String> {
+    tauri::async_runtime::spawn_blocking(move || ai_bridge::copy_png_to_clipboard(&data_url))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
-fn copy_text_to_clipboard(text: String) -> Result<bool, String> {
-    ai_bridge::copy_text_to_clipboard(&text)
+async fn copy_text_to_clipboard(text: String) -> Result<bool, String> {
+    tauri::async_runtime::spawn_blocking(move || ai_bridge::copy_text_to_clipboard(&text))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
-fn open_web_ai_url(url: String) -> Result<bool, String> {
-    ai_bridge::open_external_url(&url)
+async fn open_web_ai_url(url: String) -> Result<bool, String> {
+    tauri::async_runtime::spawn_blocking(move || ai_bridge::open_external_url(&url))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 // ── Phase 2: Pre-OTA Safe Restart Hook (Guarantees Hosts & Lock Teardown) ───────
 
 #[tauri::command]
-fn prepare_safe_ota_restart(
-    app: AppHandle,
-    guard: State<'_, GuardState>,
-) -> SafeRestartReport {
+async fn prepare_safe_ota_restart(app: AppHandle) -> SafeRestartReport {
+    let guard = app.state::<GuardState>();
     updater::prepare_safe_ota_restart(&app, &guard)
 }
 
 #[tauri::command]
-fn get_system_proxy_url() -> Option<String> {
-    win11_native::get_windows_system_proxy()
+async fn get_system_proxy_url() -> Option<String> {
+    tauri::async_runtime::spawn_blocking(win11_native::get_windows_system_proxy)
+        .await
+        .ok()
+        .flatten()
 }
 
 #[tauri::command]
-fn fetch_ota_manifest_native(
+async fn fetch_ota_manifest_native(
     mirror_prefix: Option<String>,
 ) -> Result<NativeOtaManifestResult, String> {
-    updater::fetch_ota_manifest_native(mirror_prefix)
+    tauri::async_runtime::spawn_blocking(move || updater::fetch_ota_manifest_native(mirror_prefix))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
-fn download_and_launch_installer_native(
+async fn download_and_launch_installer_native(
     app: AppHandle,
-    guard: State<'_, GuardState>,
     raw_installer_url: String,
     mirror_prefix: Option<String>,
 ) -> Result<String, String> {
-    updater::download_and_launch_installer_native(&app, &guard, &raw_installer_url, mirror_prefix)
+    if let Some(guard) = app.try_state::<GuardState>() {
+        let _ = updater::prepare_safe_ota_restart(&app, &guard);
+    }
+    let app_clone = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        updater::download_and_launch_installer_after_teardown(
+            &app_clone,
+            &raw_installer_url,
+            mirror_prefix,
+        )
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 fn setup_tray(app: &AppHandle) -> tauri::Result<()> {
@@ -728,7 +796,7 @@ pub fn run() {
             let _ = hosts_guard::recover_stale_hosts_on_startup();
 
             if let Some(window) = app.get_webview_window("main") {
-                let _ = set_window_vibrancy_mode(window, false);
+                win11_native::apply_win11_surface(&window, false);
             }
             if let Some(island) = app.get_webview_window("island") {
                 position_island_top_center(&island, 260.0, 64.0);

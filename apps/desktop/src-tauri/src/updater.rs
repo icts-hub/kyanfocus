@@ -138,10 +138,9 @@ pub fn fetch_ota_manifest_native(
 }
 
 /// Download Windows NSIS setup.exe via proxy/mirror cascade, verify PE header,
-/// run pre-OTA safe teardown (restore hosts + clear lock), launch installer, and exit cleanly.
-pub fn download_and_launch_installer_native(
+/// launch installer, and exit cleanly (caller runs `prepare_safe_ota_restart` beforehand).
+pub fn download_and_launch_installer_after_teardown(
     app: &AppHandle,
-    guard: &GuardState,
     raw_installer_url: &str,
     mirror_prefix: Option<String>,
 ) -> Result<String, String> {
@@ -159,7 +158,6 @@ pub fn download_and_launch_installer_native(
         use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 
         const CREATE_NO_WINDOW: u32 = 0x08000000;
-        let _ = prepare_safe_ota_restart(app, guard);
 
         let dest = std::env::temp_dir().join("KyanFocus-ota-setup.exe");
         let dest_str = dest.to_string_lossy().to_string();
@@ -251,7 +249,7 @@ pub fn download_and_launch_installer_native(
 
     #[cfg(not(target_os = "windows"))]
     {
-        let _ = (app, guard, mirror_prefix);
+        let _ = (app, mirror_prefix);
         Err("仅 Windows 支持自动拉起安装包".to_string())
     }
 }
