@@ -10,6 +10,12 @@ export type GitHubSyncSnapshot = Omit<RemotePlanProfileRow, 'user_id'> & {
   user_id?: string;
   thoughts_snapshot?: Array<Record<string, unknown>>;
   energy_logs_snapshot?: Array<Record<string, unknown>>;
+  feynman_notes_snapshot?: Array<Record<string, unknown>>;
+  mock_exam_logs_snapshot?: Array<Record<string, unknown>>;
+  context_vocab_snapshot?: Array<Record<string, unknown>>;
+  custom_passages_snapshot?: Array<Record<string, unknown>>;
+  completed_passage_dates?: Record<string, string>;
+  sessions_snapshot?: Array<Record<string, unknown>>;
 };
 
 export interface GitHubFocusLockPayload {

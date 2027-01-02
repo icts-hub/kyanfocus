@@ -39,6 +39,7 @@ import com.kyanfocus.ai.WebAiBridge
 import com.kyanfocus.data.KyanRepository
 import com.kyanfocus.domain.KaoyanCalendar
 import com.kyanfocus.domain.MasteryLevel
+import com.kyanfocus.ui.components.ArticleVocabSection
 import com.kyanfocus.ui.components.KyanGroupedCard
 import com.kyanfocus.ui.components.KyanHaptics
 import com.kyanfocus.ui.components.KyanSpringPillButton
@@ -65,6 +66,7 @@ fun MistakesAiScreen(
     var selectedScenario by remember { mutableStateOf(KaoyanCalendar.AI_SCENARIOS.first()) }
     var bookRef by remember { mutableStateOf("") }
     var coreInsight by remember { mutableStateOf("") }
+    var subMode by remember { mutableStateOf("mistakes") } // "mistakes" | "article"
 
     LaunchedEffect(incomingSharedImageUri) {
         if (incomingSharedImageUri != null) {
@@ -111,13 +113,49 @@ fun MistakesAiScreen(
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         item {
-            Column {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 Text(
-                    text = "错题与 AI",
+                    text = if (subMode == "article") "以文记词" else "错题与 AI",
                     style = MaterialTheme.typography.headlineLarge,
                     color = colors.textPrimary
                 )
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(colors.fillControl)
+                        .padding(3.dp),
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    listOf("mistakes" to "错题AI", "article" to "以文记词").forEach { (key, lbl) ->
+                        val active = subMode == key
+                        Text(
+                            text = lbl,
+                            fontSize = 12.sp,
+                            fontWeight = if (active) FontWeight.Medium else FontWeight.Normal,
+                            color = if (active) colors.textPrimary else colors.textSecondary,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(if (active) colors.bgCard else androidx.compose.ui.graphics.Color.Transparent)
+                                .clickable {
+                                    KyanHaptics.tick(context)
+                                    subMode = key
+                                }
+                                .padding(horizontal = 12.dp, vertical = 6.dp)
+                        )
+                    }
+                }
             }
+        }
+
+        if (subMode == "article") {
+            item {
+                ArticleVocabSection(repository = repository)
+            }
+            return@LazyColumn
         }
 
         // 1. Zero-Cost Web AI Photo / System Share Bridge Card

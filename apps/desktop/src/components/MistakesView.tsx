@@ -3,6 +3,7 @@ import { motion } from 'framer-motion';
 import { Plus } from 'lucide-react';
 import { diffDays, type MasteryLevel } from '@scheduler';
 import { useKyanStore } from '../store/useKyanStore';
+import { ArticleVocabReader } from './ArticleVocabReader';
 import { IOS_SPRING, TAP_FEEDBACK } from '../lib/motion';
 
 export function MistakesView() {
@@ -17,7 +18,7 @@ export function MistakesView() {
     getSubjectNames
   } = useKyanStore();
   const subjectNames = getSubjectNames();
-  const [filter, setFilter] = useState<'due' | 'all' | 'vocab'>('due');
+  const [filter, setFilter] = useState<'due' | 'all' | 'article' | 'vocab'>('due');
   const [newWord, setNewWord] = useState('');
   const [newMeaning, setNewMeaning] = useState('');
   const [newExample, setNewExample] = useState('');
@@ -48,19 +49,20 @@ export function MistakesView() {
             className="font-bold tracking-[-0.025em]"
             style={{ fontSize: 30, lineHeight: '36px', color: 'var(--kf-text-primary)' }}
           >
-            {filter === 'vocab' ? '英一熟词僻义' : '错题队列'}
+            {filter === 'article' ? '以文记词' : filter === 'vocab' ? '英一熟词僻义' : '错题队列'}
           </h1>
         </div>
 
         <div className="flex items-center gap-3">
           <div
-            className="grid grid-cols-3 rounded-full p-[3px]"
-            style={{ width: 244, height: 32, background: 'var(--kf-fill-control)' }}
+            className="grid grid-cols-4 rounded-full p-[3px]"
+            style={{ width: 316, height: 32, background: 'var(--kf-fill-control)' }}
           >
             {(
               [
                 ['due', '今日到期'],
                 ['all', '全部错题'],
+                ['article', '以文记词'],
                 ['vocab', '熟词僻义']
               ] as const
             ).map(([key, label]) => (
@@ -94,7 +96,9 @@ export function MistakesView() {
         </div>
       </header>
 
-      {filter === 'vocab' ? (
+      {filter === 'article' ? (
+        <ArticleVocabReader />
+      ) : filter === 'vocab' ? (
         <div className="flex flex-col gap-3">
           {/* 1-Line Quick Context Vocab Capture */}
           <div className="kf-surface-card grid grid-cols-12 items-center gap-2 px-4 py-3">

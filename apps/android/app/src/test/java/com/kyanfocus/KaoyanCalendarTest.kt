@@ -2,6 +2,7 @@ package com.kyanfocus
 
 import com.kyanfocus.domain.ExamBanksMobile
 import com.kyanfocus.domain.KaoyanCalendar
+import com.kyanfocus.domain.VocabPassagesMobile
 import com.kyanfocus.domain.MasteryLevel
 import com.kyanfocus.domain.MistakeCard
 import com.kyanfocus.domain.PlanImportResult
@@ -154,5 +155,25 @@ class KaoyanCalendarTest {
         val deck = ExamBanksMobile.buildQuizDeck(due)
         assertTrue(deck.size >= 3)
         assertEquals("m-due-1", deck.first().id)
+    }
+
+    @Test
+    fun vocabPassagesMobileCoversAllTrickyWordsAndParsesImports() {
+        assertEquals(6, VocabPassagesMobile.BUILTIN_PASSAGES.size)
+        val seeded = VocabPassagesMobile.seedDefaultContextVocab()
+        assertEquals(20, seeded.size)
+
+        val prompt = VocabPassagesMobile.buildAiPassagePrompt(seeded.take(5))
+        assertTrue(prompt.contains("address"))
+        assertTrue(prompt.contains("targetWords"))
+
+        val plain = VocabPassagesMobile.parseImportedPassage(
+            "Market Reform\n\nRegulators avoided a blanket ban and sought to address structural practices.",
+            seeded
+        )
+        assertNotNull(plain)
+        assertEquals("Market Reform", plain?.title)
+        assertTrue(plain!!.targetWords.any { it.word == "blanket" })
+        assertTrue(plain.targetWords.any { it.word == "address" })
     }
 }

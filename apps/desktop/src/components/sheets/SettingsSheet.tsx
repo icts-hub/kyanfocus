@@ -62,6 +62,8 @@ export function SettingsSheet() {
     setAutoDrillMinutes,
     minimizeMainOnLaunch,
     setMinimizeMainOnLaunch,
+    exportFullLocalBackupJson,
+    importFullLocalBackupJson,
     showToast
   } = useKyanStore();
 
@@ -420,6 +422,57 @@ export function SettingsSheet() {
                 className="rounded-[9px] px-3 py-2 text-[12px] outline-none"
                 style={{ background: 'var(--kf-fill-control)', color: 'var(--kf-text-primary)' }}
               />
+            </div>
+
+            {/* Full Local Backup / Restore (.kyanbackup with Mistake Images) */}
+            <div className="kf-surface-card flex items-center justify-between gap-2 p-3.5 text-[12px]">
+              <span className="font-medium" style={{ color: 'var(--kf-text-primary)' }}>
+                本地备份（含错题原图）
+              </span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const json = exportFullLocalBackupJson();
+                    const blob = new Blob([json], { type: 'application/json;charset=utf-8' });
+                    const blobUrl = URL.createObjectURL(blob);
+                    const a = document.createElement('a');
+                    a.href = blobUrl;
+                    a.download = `kyanfocus-${new Date().toISOString().slice(0, 10)}.kyanbackup`;
+                    a.click();
+                    setTimeout(() => URL.revokeObjectURL(blobUrl), 2000);
+                    showToast('已导出完整本地备份包（含全部错题原图）');
+                  }}
+                  className="rounded-full px-3 py-1 text-[11px] font-medium"
+                  style={{ background: 'rgba(0, 122, 255, 0.11)', color: 'var(--kf-accent-blue)' }}
+                >
+                  导出备份
+                </button>
+                <label
+                  className="cursor-pointer rounded-full px-3 py-1 text-[11px]"
+                  style={{ background: 'var(--kf-fill-control)', color: 'var(--kf-text-primary)' }}
+                >
+                  <span>导入恢复</span>
+                  <input
+                    type="file"
+                    accept=".kyanbackup,.json,application/json"
+                    className="hidden"
+                    onChange={(e) => {
+                      const f = e.target.files?.[0];
+                      if (!f) return;
+                      const reader = new FileReader();
+                      reader.onload = () => {
+                        if (typeof reader.result === 'string') {
+                          const res = importFullLocalBackupJson(reader.result);
+                          if (!res.ok) showToast(res.error ?? '备份恢复失败');
+                        }
+                      };
+                      reader.readAsText(f, 'utf-8');
+                      e.target.value = '';
+                    }}
+                  />
+                </label>
+              </div>
             </div>
 
             {/* Supabase */}

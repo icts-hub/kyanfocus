@@ -3,13 +3,19 @@ package com.kyanfocus.data
 import android.content.Context
 import android.content.SharedPreferences
 import com.kyanfocus.domain.ActivePlanProfile
+import com.kyanfocus.domain.ContextVocabRecord
+import com.kyanfocus.domain.FeynmanNoteMobile
 import com.kyanfocus.domain.KaoyanCalendar
 import com.kyanfocus.domain.MasteryLevel
 import com.kyanfocus.domain.MistakeCard
+import com.kyanfocus.domain.MobileFocusSession
 import com.kyanfocus.domain.MobileTask
+import com.kyanfocus.domain.MobileVocabPassage
+import com.kyanfocus.domain.MockExamRecordMobile
 import com.kyanfocus.domain.PlanImporter
 import com.kyanfocus.domain.SubjectCode
 import com.kyanfocus.domain.SyncSettings
+import com.kyanfocus.domain.VocabPassagesMobile
 import com.kyanfocus.supervision.FocusLockManager
 import com.kyanfocus.widget.KyanFocusWidgetProvider
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -53,6 +59,25 @@ class KyanRepository(private val context: Context) {
 
     private val _allowedLockPackages = MutableStateFlow(loadAllowedLockPackages())
     val allowedLockPackages: StateFlow<Set<String>> = _allowedLockPackages.asStateFlow()
+
+    // v2.2 True Bidirectional Sync State (Context Vocab, Custom Articles, Feynman, Mock Logs, Mobile Sessions)
+    private val _contextVocabCards = MutableStateFlow(loadContextVocab())
+    val contextVocabCards: StateFlow<List<ContextVocabRecord>> = _contextVocabCards.asStateFlow()
+
+    private val _customPassages = MutableStateFlow(loadCustomPassages())
+    val customPassages: StateFlow<List<MobileVocabPassage>> = _customPassages.asStateFlow()
+
+    private val _completedPassageDates = MutableStateFlow(loadCompletedPassages())
+    val completedPassageDates: StateFlow<Map<String, String>> = _completedPassageDates.asStateFlow()
+
+    private val _feynmanNotes = MutableStateFlow(loadFeynmanNotes())
+    val feynmanNotes: StateFlow<List<FeynmanNoteMobile>> = _feynmanNotes.asStateFlow()
+
+    private val _mockExamLogs = MutableStateFlow(loadMockExamLogs())
+    val mockExamLogs: StateFlow<List<MockExamRecordMobile>> = _mockExamLogs.asStateFlow()
+
+    private val _mobileSessions = MutableStateFlow(loadMobileSessions())
+    val mobileSessions: StateFlow<List<MobileFocusSession>> = _mobileSessions.asStateFlow()
 
     init {
         FocusLockManager.setUserAllowedPackages(_allowedLockPackages.value)
@@ -171,6 +196,7 @@ class KyanRepository(private val context: Context) {
             pageNo = pageNo,
             questionNo = questionNo,
             coreInsight = coreInsight.ifBlank { "待整理核心思路" },
+            errorCause = "",
             photoUri = photoUri,
             mastery = mastery,
             intervalStep = initialStep,
@@ -202,6 +228,144 @@ class KyanRepository(private val context: Context) {
     fun dueMistakes(today: LocalDate = LocalDate.now()): List<MistakeCard> {
         val todayStr = today.toString()
         return _mistakes.value.filter { it.nextReviewDate <= todayStr }
+    }
+
+    fun gradeVocabWord(
+        word: String,
+        familiarMeaning: String,
+        examMeaning: String,
+        example: String,
+        logicTip: String,
+        mastery: MasteryLevel
+    ) {
+        val clean = word.trim()
+        if (clean.isEmpty()) return
+        val today = LocalDate.now()
+        val existing = _contextVocabCards.value.firstOrNull { it.word.equals(clean, ignoreCase = true) }
+        val nextList = if (existing != null) {
+            val nextStep = when (mastery) {
+                MasteryLevel.FORGOT -> 0
+                MasteryLevel.FUZZY -> existing.intervalStep.coerceAtLeast(1)
+                MasteryLevel.MASTERED -> (existing.intervalStep + 1).coerceAtMost(KaoyanCalendar.EBBINGHAUS_INTERVALS.lastIndex)
+            }
+            val days = KaoyanCalendar.EBBINGHAUS_INTERVALS[nextStep]
+            _contextVocabCards.value.map { c ->
+                if (c.id == existing.id) {
+                    c.copy(
+                        mastery = mastery,
+                        intervalStep = nextStep,
+                        intervalDays = days,
+                        reviewCount = c.reviewCount + 1,
+                        lastReviewedDate = today.toString(),
+                        nextReviewDate = today.plusDays(days.toLong()).toString()
+                    )
+                } else c
+            }
+        } else {
+            val initialStep = when (mastery) {
+                MasteryLevel.FORGOT -> 0
+                MasteryLevel.FUZZY -> 1
+                MasteryLevel.MASTERED -> 2
+            }
+            val days = KaoyanCalendar.EBBINGHAUS_INTERVALS[initialStep]
+            val created = ContextVocabRecord(
+                id = "ev-${UUID.randomUUID()}",
+                word = clean,
+                familiarMeaning = familiarMeaning.ifBlank { "文章摘录" },
+                examMeaning = examMeaning.ifBlank { "语境考义" },
+                example = example,
+                logicTip = logicTip,
+                mastery = mastery,
+                intervalStep = initialStep,
+                intervalDays = days,
+                reviewCount = 1,
+                lastReviewedDate = today.toString(),
+                nextReviewDate = today.plusDays(days.toLong()).toString()
+            )
+            listOf(created) + _contextVocabCards.value
+        }
+        _contextVocabCards.value = nextList
+        saveContextVocab(nextList)
+        onLocalStateChanged?.invoke()
+    }
+
+    fun addCustomPassage(passage: MobileVocabPassage) {
+        val next = listOf(passage) + _customPassages.value.filterNot { it.id == passage.id }
+        _customPassages.value = next
+        saveCustomPassages(next)
+        onLocalStateChanged?.invoke()
+    }
+
+    fun completeVocabPassage(passage: MobileVocabPassage) {
+        val today = LocalDate.now().toString()
+        val nextCompleted = _completedPassageDates.value + (passage.id to today)
+        _completedPassageDates.value = nextCompleted
+        saveCompletedPassages(nextCompleted)
+        recordCompletedMobileFocus(
+            subject = SubjectCode.ENGLISH1,
+            taskTitle = "以文记词 · ${passage.zhTitle}",
+            minutes = passage.estimatedMinutes.coerceAtLeast(3)
+        )
+    }
+
+    fun recordCompletedMobileFocus(subject: SubjectCode, taskTitle: String, minutes: Int) {
+        val nowIso = Instant.now().toString()
+        val today = LocalDate.now().toString()
+        val mins = minutes.coerceAtLeast(1)
+        val rec = MobileFocusSession(
+            id = "fs-mob-${UUID.randomUUID()}",
+            taskTitle = taskTitle,
+            planDate = today,
+            subject = subject,
+            mode = "standard",
+            activityType = "practice",
+            plannedMinutes = mins,
+            actualSeconds = mins * 60,
+            status = "completed",
+            startedAt = nowIso,
+            endedAt = nowIso,
+            interrupted = false
+        )
+        val next = (listOf(rec) + _mobileSessions.value).take(60)
+        _mobileSessions.value = next
+        saveMobileSessions(next)
+        onLocalStateChanged?.invoke()
+    }
+
+    fun exportFullLocalBackupJson(): String {
+        val root = JSONObject().apply {
+            put("format", "kyanfocus-backup-v2")
+            put("exportedAt", Instant.now().toString())
+            put("data", buildCloudPlanPayload("local-backup"))
+        }
+        return root.toString(2)
+    }
+
+    fun importFullLocalBackupJson(rawJson: String): Result<String> = runCatching {
+        val root = JSONObject(rawJson)
+        val dataObj = root.optJSONObject("data") ?: root
+        // Accept either Android/cloud snake_case format OR Desktop camelCase `.kyanbackup` format!
+        if (dataObj.has("syllabus_json") || dataObj.has("mistakes_snapshot")) {
+            applyRemotePlanProfile(dataObj)
+        } else {
+            // Desktop camelCase backup bridge
+            val converted = JSONObject().apply {
+                dataObj.optJSONObject("activeSyllabus")?.let { put("syllabus_json", it) }
+                dataObj.optJSONArray("mistakes")?.let { put("mistakes_snapshot", it) }
+                dataObj.optJSONArray("contextVocabCards")?.let { put("context_vocab_snapshot", it) }
+                dataObj.optJSONArray("customPassages")?.let { put("custom_passages_snapshot", it) }
+                dataObj.optJSONObject("completedPassageDates")?.let { put("completed_passage_dates", it) }
+                dataObj.optJSONArray("feynmanNotes")?.let { put("feynman_notes_snapshot", it) }
+                dataObj.optJSONArray("mockExamLogs")?.let { put("mock_exam_logs_snapshot", it) }
+                dataObj.optJSONArray("sessions")?.let { put("sessions_snapshot", it) }
+                dataObj.optJSONObject("completedTaskIds")?.let { put("completed_task_ids", it) }
+                dataObj.optJSONObject("actualMinutesByDate")?.let { put("actual_minutes_by_date", it) }
+                put("updated_at", Instant.now().toString())
+            }
+            applyRemotePlanProfile(converted)
+        }
+        onLocalStateChanged?.invoke()
+        "已完整恢复本地备份并触发双端同步"
     }
 
     fun cycleWidgetCard() {
@@ -250,6 +414,10 @@ class KyanRepository(private val context: Context) {
                 actualToday.put(t.subject.code, actualToday.optInt(t.subject.code, 0) + t.estimatedMinutes)
             }
         }
+        _mobileSessions.value.filter { it.planDate == todayStr }.forEach { s ->
+            val mins = (s.actualSeconds / 60).coerceAtLeast(1)
+            actualToday.put(s.subject.code, actualToday.optInt(s.subject.code, 0) + mins)
+        }
         val actualByDate = JSONObject().put(todayStr, actualToday)
 
         val mistakesArr = JSONArray()
@@ -262,13 +430,89 @@ class KyanRepository(private val context: Context) {
                     put("pageNo", m.pageNo)
                     put("questionNo", m.questionNo)
                     put("coreInsight", m.coreInsight)
-                    put("errorTags", JSONArray())
+                    if (m.errorCause.isNotBlank()) put("errorCause", m.errorCause)
+                    put("errorTags", JSONArray().apply { if (m.errorCause.isNotBlank()) put(m.errorCause) })
                     put("masteryLevel", m.mastery.code)
                     put("intervalStep", m.intervalStep)
                     put("intervalDays", m.intervalDays)
                     put("reviewCount", 1)
                     put("nextReviewDate", m.nextReviewDate)
                     put("archived", false)
+                }
+            )
+        }
+
+        val vocabArr = JSONArray()
+        _contextVocabCards.value.forEach { v ->
+            vocabArr.put(
+                JSONObject().apply {
+                    put("id", v.id)
+                    put("word", v.word)
+                    put("familiarMeaning", v.familiarMeaning)
+                    put("examMeaning", v.examMeaning)
+                    put("example", v.example)
+                    put("logicTip", v.logicTip)
+                    put("masteryLevel", v.mastery.code)
+                    put("intervalStep", v.intervalStep)
+                    put("intervalDays", v.intervalDays)
+                    put("reviewCount", v.reviewCount)
+                    if (v.lastReviewedDate != null) put("lastReviewedDate", v.lastReviewedDate)
+                    put("nextReviewDate", v.nextReviewDate)
+                }
+            )
+        }
+
+        val passagesArr = JSONArray()
+        _customPassages.value.forEach { p -> passagesArr.put(VocabPassagesMobile.passageToJson(p)) }
+
+        val completedPassagesObj = JSONObject()
+        _completedPassageDates.value.forEach { (k, v) -> completedPassagesObj.put(k, v) }
+
+        val feynmanArr = JSONArray()
+        _feynmanNotes.value.forEach { f ->
+            feynmanArr.put(
+                JSONObject().apply {
+                    put("date", f.date)
+                    put("bullets", JSONArray().apply { f.bullets.forEach { put(it) } })
+                    put("reviewedNextDay", f.reviewedNextDay)
+                }
+            )
+        }
+
+        val mockArr = JSONArray()
+        _mockExamLogs.value.forEach { mk ->
+            mockArr.put(
+                JSONObject().apply {
+                    put("id", mk.id)
+                    put("date", mk.date)
+                    put("presetId", mk.presetId)
+                    put("subject", mk.subject.code)
+                    put("title", mk.title)
+                    put("score", mk.score)
+                    put("totalScore", mk.totalScore)
+                    put("overtimeMinutes", mk.overtimeMinutes)
+                    put("weakNote", mk.weakNote)
+                }
+            )
+        }
+
+        val sessionsArr = JSONArray()
+        _mobileSessions.value.forEach { s ->
+            sessionsArr.put(
+                JSONObject().apply {
+                    put("id", s.id)
+                    put("taskId", JSONObject.NULL)
+                    put("taskTitle", s.taskTitle)
+                    put("planDate", s.planDate)
+                    put("subject", s.subject.code)
+                    put("mode", s.mode)
+                    put("activityType", s.activityType)
+                    put("plannedMinutes", s.plannedMinutes)
+                    put("actualSeconds", s.actualSeconds)
+                    put("status", s.status)
+                    put("startedAt", s.startedAt)
+                    put("endedAt", s.endedAt)
+                    put("interrupted", s.interrupted)
                 }
             )
         }
@@ -287,6 +531,12 @@ class KyanRepository(private val context: Context) {
             put("completed_task_ids", completedObj)
             put("actual_minutes_by_date", actualByDate)
             put("mistakes_snapshot", mistakesArr)
+            put("context_vocab_snapshot", vocabArr)
+            put("custom_passages_snapshot", passagesArr)
+            put("completed_passage_dates", completedPassagesObj)
+            put("feynman_notes_snapshot", feynmanArr)
+            put("mock_exam_logs_snapshot", mockArr)
+            put("sessions_snapshot", sessionsArr)
             put("updated_by", "android")
             put("updated_at", Instant.now().toString())
         }
@@ -335,18 +585,22 @@ class KyanRepository(private val context: Context) {
                 updateSettings(_settings.value.copy(shelvedUntilDate = resumeUntil), triggerSync = false)
             }
 
-            // Sync Ebbinghaus mistake cards from Desktop
+            // Sync Ebbinghaus mistake cards from Desktop while preserving local photoUri
+            val localPhotoById = _mistakes.value.associate { it.id to it.photoUri }
             val mArr = row.optJSONArray("mistakes_snapshot")
             if (mArr != null && mArr.length() > 0) {
                 val syncedMistakes = (0 until mArr.length()).mapNotNull { i ->
                     val o = mArr.optJSONObject(i) ?: return@mapNotNull null
+                    val id = o.optString("id", "mc-sync-$i")
                     MistakeCard(
-                        id = o.optString("id", "mc-sync-$i"),
+                        id = id,
                         subject = SubjectCode.fromCode(o.optString("subject")),
                         bookRef = o.optString("bookRef", "错题卡"),
                         pageNo = o.optString("pageNo", ""),
                         questionNo = o.optString("questionNo", ""),
                         coreInsight = o.optString("coreInsight", ""),
+                        errorCause = o.optString("errorCause", ""),
+                        photoUri = localPhotoById[id],
                         mastery = MasteryLevel.entries.firstOrNull { it.code == o.optString("masteryLevel") }
                             ?: MasteryLevel.FUZZY,
                         intervalStep = o.optInt("intervalStep", 1),
@@ -357,6 +611,95 @@ class KyanRepository(private val context: Context) {
                 if (syncedMistakes.isNotEmpty()) {
                     _mistakes.value = syncedMistakes
                     saveMistakes(syncedMistakes)
+                }
+            }
+
+            // Sync Context Vocab Cards (English-1 tricky words + user article words)
+            val vArr = row.optJSONArray("context_vocab_snapshot")
+            if (vArr != null && vArr.length() > 0) {
+                val syncedVocab = (0 until vArr.length()).mapNotNull { i ->
+                    val o = vArr.optJSONObject(i) ?: return@mapNotNull null
+                    val word = o.optString("word", "").trim()
+                    if (word.isEmpty()) return@mapNotNull null
+                    ContextVocabRecord(
+                        id = o.optString("id", "ev-sync-$i"),
+                        word = word,
+                        familiarMeaning = o.optString("familiarMeaning", ""),
+                        examMeaning = o.optString("examMeaning", ""),
+                        example = o.optString("example", ""),
+                        logicTip = o.optString("logicTip", ""),
+                        mastery = MasteryLevel.entries.firstOrNull { it.code == o.optString("masteryLevel") }
+                            ?: MasteryLevel.FUZZY,
+                        intervalStep = o.optInt("intervalStep", 0),
+                        intervalDays = o.optInt("intervalDays", 1),
+                        reviewCount = o.optInt("reviewCount", 0),
+                        lastReviewedDate = o.optString("lastReviewedDate", "").takeIf { it.isNotBlank() && it != "null" },
+                        nextReviewDate = o.optString("nextReviewDate", LocalDate.now().toString())
+                    )
+                }
+                if (syncedVocab.isNotEmpty()) {
+                    _contextVocabCards.value = syncedVocab
+                    saveContextVocab(syncedVocab)
+                }
+            }
+
+            // Sync Custom AI/User Article-Vocab Passages
+            val pArr = row.optJSONArray("custom_passages_snapshot")
+            if (pArr != null && pArr.length() > 0) {
+                val syncedPassages = (0 until pArr.length()).mapNotNull { i ->
+                    pArr.optJSONObject(i)?.let { VocabPassagesMobile.passageFromJson(it) }
+                }
+                if (syncedPassages.isNotEmpty()) {
+                    _customPassages.value = syncedPassages
+                    saveCustomPassages(syncedPassages)
+                }
+            }
+
+            val cpObj = row.optJSONObject("completed_passage_dates")
+            if (cpObj != null) {
+                val merged = _completedPassageDates.value.toMutableMap()
+                cpObj.keys().forEach { k -> merged[k] = cpObj.optString(k, LocalDate.now().toString()) }
+                _completedPassageDates.value = merged
+                saveCompletedPassages(merged)
+            }
+
+            val fArr = row.optJSONArray("feynman_notes_snapshot")
+            if (fArr != null && fArr.length() > 0) {
+                val syncedF = (0 until fArr.length()).mapNotNull { i ->
+                    val o = fArr.optJSONObject(i) ?: return@mapNotNull null
+                    val bArr = o.optJSONArray("bullets")
+                    val bullets = if (bArr != null) (0 until bArr.length()).map { bArr.optString(it) } else emptyList()
+                    FeynmanNoteMobile(
+                        date = o.optString("date", LocalDate.now().toString()),
+                        bullets = bullets,
+                        reviewedNextDay = o.optBoolean("reviewedNextDay", false)
+                    )
+                }
+                if (syncedF.isNotEmpty()) {
+                    _feynmanNotes.value = syncedF
+                    saveFeynmanNotes(syncedF)
+                }
+            }
+
+            val mkArr = row.optJSONArray("mock_exam_logs_snapshot")
+            if (mkArr != null && mkArr.length() > 0) {
+                val syncedMk = (0 until mkArr.length()).mapNotNull { i ->
+                    val o = mkArr.optJSONObject(i) ?: return@mapNotNull null
+                    MockExamRecordMobile(
+                        id = o.optString("id", "mk-sync-$i"),
+                        date = o.optString("date", LocalDate.now().toString()),
+                        presetId = o.optString("presetId", ""),
+                        subject = SubjectCode.fromCode(o.optString("subject")),
+                        title = o.optString("title", "模考"),
+                        score = o.optInt("score", 0),
+                        totalScore = o.optInt("totalScore", 150),
+                        overtimeMinutes = o.optInt("overtimeMinutes", 0),
+                        weakNote = o.optString("weakNote", "")
+                    )
+                }
+                if (syncedMk.isNotEmpty()) {
+                    _mockExamLogs.value = syncedMk
+                    saveMockExamLogs(syncedMk)
                 }
             }
 
@@ -510,6 +853,7 @@ class KyanRepository(private val context: Context) {
                     pageNo = o.optString("pageNo", ""),
                     questionNo = o.optString("questionNo", ""),
                     coreInsight = o.optString("coreInsight", ""),
+                    errorCause = o.optString("errorCause", ""),
                     photoUri = o.optString("photoUri", "").ifBlank { null },
                     mastery = MasteryLevel.entries.firstOrNull { it.code == o.optString("mastery") }
                         ?: MasteryLevel.FUZZY,
@@ -532,6 +876,7 @@ class KyanRepository(private val context: Context) {
                     put("pageNo", c.pageNo)
                     put("questionNo", c.questionNo)
                     put("coreInsight", c.coreInsight)
+                    put("errorCause", c.errorCause)
                     put("photoUri", c.photoUri ?: "")
                     put("mastery", c.mastery.code)
                     put("intervalStep", c.intervalStep)
@@ -541,6 +886,200 @@ class KyanRepository(private val context: Context) {
             )
         }
         prefs.edit().putString(KEY_MISTAKES_JSON, arr.toString()).apply()
+    }
+
+    private fun loadContextVocab(): List<ContextVocabRecord> {
+        val raw = prefs.getString(KEY_CONTEXT_VOCAB_JSON, null)
+            ?: return VocabPassagesMobile.seedDefaultContextVocab()
+        return runCatching {
+            val arr = JSONArray(raw)
+            (0 until arr.length()).mapNotNull { i ->
+                val o = arr.optJSONObject(i) ?: return@mapNotNull null
+                ContextVocabRecord(
+                    id = o.optString("id", "ev-$i"),
+                    word = o.optString("word", ""),
+                    familiarMeaning = o.optString("familiarMeaning", ""),
+                    examMeaning = o.optString("examMeaning", ""),
+                    example = o.optString("example", ""),
+                    logicTip = o.optString("logicTip", ""),
+                    mastery = MasteryLevel.entries.firstOrNull { it.code == o.optString("mastery") }
+                        ?: MasteryLevel.FUZZY,
+                    intervalStep = o.optInt("intervalStep", 0),
+                    intervalDays = o.optInt("intervalDays", 1),
+                    reviewCount = o.optInt("reviewCount", 0),
+                    lastReviewedDate = o.optString("lastReviewedDate", "").ifBlank { null },
+                    nextReviewDate = o.optString("nextReviewDate", LocalDate.now().toString())
+                )
+            }.ifEmpty { VocabPassagesMobile.seedDefaultContextVocab() }
+        }.getOrElse { VocabPassagesMobile.seedDefaultContextVocab() }
+    }
+
+    private fun saveContextVocab(items: List<ContextVocabRecord>) {
+        val arr = JSONArray()
+        items.forEach { v ->
+            arr.put(
+                JSONObject().apply {
+                    put("id", v.id)
+                    put("word", v.word)
+                    put("familiarMeaning", v.familiarMeaning)
+                    put("examMeaning", v.examMeaning)
+                    put("example", v.example)
+                    put("logicTip", v.logicTip)
+                    put("mastery", v.mastery.code)
+                    put("intervalStep", v.intervalStep)
+                    put("intervalDays", v.intervalDays)
+                    put("reviewCount", v.reviewCount)
+                    put("lastReviewedDate", v.lastReviewedDate ?: "")
+                    put("nextReviewDate", v.nextReviewDate)
+                }
+            )
+        }
+        prefs.edit().putString(KEY_CONTEXT_VOCAB_JSON, arr.toString()).apply()
+    }
+
+    private fun loadCustomPassages(): List<MobileVocabPassage> {
+        val raw = prefs.getString(KEY_CUSTOM_PASSAGES_JSON, null) ?: return emptyList()
+        return runCatching {
+            val arr = JSONArray(raw)
+            (0 until arr.length()).mapNotNull { i ->
+                arr.optJSONObject(i)?.let { VocabPassagesMobile.passageFromJson(it) }
+            }
+        }.getOrElse { emptyList() }
+    }
+
+    private fun saveCustomPassages(items: List<MobileVocabPassage>) {
+        val arr = JSONArray()
+        items.forEach { arr.put(VocabPassagesMobile.passageToJson(it)) }
+        prefs.edit().putString(KEY_CUSTOM_PASSAGES_JSON, arr.toString()).apply()
+    }
+
+    private fun loadCompletedPassages(): Map<String, String> {
+        val raw = prefs.getString(KEY_COMPLETED_PASSAGES_JSON, null) ?: return emptyMap()
+        return runCatching {
+            val obj = JSONObject(raw)
+            buildMap { obj.keys().forEach { k -> put(k, obj.optString(k)) } }
+        }.getOrElse { emptyMap() }
+    }
+
+    private fun saveCompletedPassages(map: Map<String, String>) {
+        val obj = JSONObject()
+        map.forEach { (k, v) -> obj.put(k, v) }
+        prefs.edit().putString(KEY_COMPLETED_PASSAGES_JSON, obj.toString()).apply()
+    }
+
+    private fun loadFeynmanNotes(): List<FeynmanNoteMobile> {
+        val raw = prefs.getString(KEY_FEYNMAN_JSON, null) ?: return emptyList()
+        return runCatching {
+            val arr = JSONArray(raw)
+            (0 until arr.length()).mapNotNull { i ->
+                val o = arr.optJSONObject(i) ?: return@mapNotNull null
+                val bArr = o.optJSONArray("bullets")
+                val bullets = if (bArr != null) (0 until bArr.length()).map { bArr.optString(it) } else emptyList()
+                FeynmanNoteMobile(o.optString("date"), bullets, o.optBoolean("reviewedNextDay", false))
+            }
+        }.getOrElse { emptyList() }
+    }
+
+    private fun saveFeynmanNotes(items: List<FeynmanNoteMobile>) {
+        val arr = JSONArray()
+        items.forEach { f ->
+            arr.put(
+                JSONObject().apply {
+                    put("date", f.date)
+                    put("bullets", JSONArray().apply { f.bullets.forEach { put(it) } })
+                    put("reviewedNextDay", f.reviewedNextDay)
+                }
+            )
+        }
+        prefs.edit().putString(KEY_FEYNMAN_JSON, arr.toString()).apply()
+    }
+
+    private fun loadMockExamLogs(): List<MockExamRecordMobile> {
+        val raw = prefs.getString(KEY_MOCK_LOGS_JSON, null) ?: return emptyList()
+        return runCatching {
+            val arr = JSONArray(raw)
+            (0 until arr.length()).mapNotNull { i ->
+                val o = arr.optJSONObject(i) ?: return@mapNotNull null
+                MockExamRecordMobile(
+                    id = o.optString("id", "mk-$i"),
+                    date = o.optString("date", ""),
+                    presetId = o.optString("presetId", ""),
+                    subject = SubjectCode.fromCode(o.optString("subject")),
+                    title = o.optString("title", "模考"),
+                    score = o.optInt("score", 0),
+                    totalScore = o.optInt("totalScore", 150),
+                    overtimeMinutes = o.optInt("overtimeMinutes", 0),
+                    weakNote = o.optString("weakNote", "")
+                )
+            }
+        }.getOrElse { emptyList() }
+    }
+
+    private fun saveMockExamLogs(items: List<MockExamRecordMobile>) {
+        val arr = JSONArray()
+        items.forEach { mk ->
+            arr.put(
+                JSONObject().apply {
+                    put("id", mk.id)
+                    put("date", mk.date)
+                    put("presetId", mk.presetId)
+                    put("subject", mk.subject.code)
+                    put("title", mk.title)
+                    put("score", mk.score)
+                    put("totalScore", mk.totalScore)
+                    put("overtimeMinutes", mk.overtimeMinutes)
+                    put("weakNote", mk.weakNote)
+                }
+            )
+        }
+        prefs.edit().putString(KEY_MOCK_LOGS_JSON, arr.toString()).apply()
+    }
+
+    private fun loadMobileSessions(): List<MobileFocusSession> {
+        val raw = prefs.getString(KEY_MOBILE_SESSIONS_JSON, null) ?: return emptyList()
+        return runCatching {
+            val arr = JSONArray(raw)
+            (0 until arr.length()).mapNotNull { i ->
+                val o = arr.optJSONObject(i) ?: return@mapNotNull null
+                MobileFocusSession(
+                    id = o.optString("id", "fs-mob-$i"),
+                    taskTitle = o.optString("taskTitle", "手机专注"),
+                    planDate = o.optString("planDate", LocalDate.now().toString()),
+                    subject = SubjectCode.fromCode(o.optString("subject")),
+                    mode = o.optString("mode", "standard"),
+                    activityType = o.optString("activityType", "practice"),
+                    plannedMinutes = o.optInt("plannedMinutes", 30),
+                    actualSeconds = o.optInt("actualSeconds", 1800),
+                    status = o.optString("status", "completed"),
+                    startedAt = o.optString("startedAt", ""),
+                    endedAt = o.optString("endedAt", ""),
+                    interrupted = o.optBoolean("interrupted", false)
+                )
+            }
+        }.getOrElse { emptyList() }
+    }
+
+    private fun saveMobileSessions(items: List<MobileFocusSession>) {
+        val arr = JSONArray()
+        items.forEach { s ->
+            arr.put(
+                JSONObject().apply {
+                    put("id", s.id)
+                    put("taskTitle", s.taskTitle)
+                    put("planDate", s.planDate)
+                    put("subject", s.subject.code)
+                    put("mode", s.mode)
+                    put("activityType", s.activityType)
+                    put("plannedMinutes", s.plannedMinutes)
+                    put("actualSeconds", s.actualSeconds)
+                    put("status", s.status)
+                    put("startedAt", s.startedAt)
+                    put("endedAt", s.endedAt)
+                    put("interrupted", s.interrupted)
+                }
+            )
+        }
+        prefs.edit().putString(KEY_MOBILE_SESSIONS_JSON, arr.toString()).apply()
     }
 
     private fun defaultSeedMistakes(): List<MistakeCard> {
@@ -598,5 +1137,11 @@ class KyanRepository(private val context: Context) {
         private const val KEY_DND_AUTO_LINK = "dnd_auto_link"
         private const val KEY_FACE_DOWN_LOCK = "face_down_auto_lock"
         private const val KEY_QUIZ_GATE = "entertainment_quiz_gate"
+        private const val KEY_CONTEXT_VOCAB_JSON = "context_vocab_json"
+        private const val KEY_CUSTOM_PASSAGES_JSON = "custom_passages_json"
+        private const val KEY_COMPLETED_PASSAGES_JSON = "completed_passages_json"
+        private const val KEY_FEYNMAN_JSON = "feynman_notes_json"
+        private const val KEY_MOCK_LOGS_JSON = "mock_exam_logs_json"
+        private const val KEY_MOBILE_SESSIONS_JSON = "mobile_sessions_json"
     }
 }

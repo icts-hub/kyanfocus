@@ -50,3 +50,10 @@ export {
   computeWeaknessHeatmap,
   buildWeeklyScoreCheckup
 } from './examBanks.mjs';
+export {
+  BUILTIN_VOCAB_PASSAGES,
+  tokenizePassageParagraph,
+  extractSentenceForWord,
+  buildAiPassageGeneratorPrompt,
+  parseImportedVocabPassage
+} from './vocabPassages.mjs';

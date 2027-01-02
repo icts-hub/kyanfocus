@@ -459,3 +459,58 @@ export function buildWeeklyScoreCheckup(params: {
   topErrorCause: string;
   prompt: string;
 };
+
+export interface PassageTargetWord {
+  word: string;
+  familiarMeaning: string;
+  examMeaning: string;
+  collocation?: string;
+}
+
+export interface PassageCheckQuestion {
+  stem: string;
+  options: readonly string[];
+  correctIndex: number;
+  explanation: string;
+}
+
+export interface VocabPassage {
+  id: string;
+  title: string;
+  zhTitle: string;
+  topic: string;
+  estimatedMinutes: number;
+  targetWords: readonly PassageTargetWord[];
+  paragraphs: readonly string[];
+  zhTranslation: readonly string[];
+  checkQuestion?: PassageCheckQuestion | null;
+  isCustom?: boolean;
+}
+
+export interface PassageToken {
+  text: string;
+  isWord: boolean;
+  normalized: string;
+  target: PassageTargetWord | null;
+  userCard: { word: string; examMeaning?: string; familiarMeaning?: string } | null;
+}
+
+export const BUILTIN_VOCAB_PASSAGES: readonly VocabPassage[];
+
+export function tokenizePassageParagraph(
+  paragraph: string,
+  targetWords?: readonly PassageTargetWord[],
+  userVocabCards?: ReadonlyArray<{ word: string; examMeaning?: string; familiarMeaning?: string }>
+): PassageToken[];
+
+export function extractSentenceForWord(paragraph: string, word: string): string;
+
+export function buildAiPassageGeneratorPrompt(
+  words?: ReadonlyArray<string | { word: string; examMeaning?: string }>,
+  topicHint?: string
+): string;
+
+export function parseImportedVocabPassage(
+  rawInput: string,
+  knownVocabList?: ReadonlyArray<{ word: string; familiarMeaning?: string; examMeaning?: string }>
+): { ok: true; passage: VocabPassage } | { ok: false; error: string };

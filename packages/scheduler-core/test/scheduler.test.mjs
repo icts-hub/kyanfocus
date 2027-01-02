@@ -29,7 +29,12 @@ import {
   computeLecturePracticeRatio,
   match841Checklist,
   computeWeaknessHeatmap,
-  buildWeeklyScoreCheckup
+  buildWeeklyScoreCheckup,
+  BUILTIN_VOCAB_PASSAGES,
+  tokenizePassageParagraph,
+  extractSentenceForWord,
+  buildAiPassageGeneratorPrompt,
+  parseImportedVocabPassage
 } from '../src/index.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -455,4 +460,54 @@ test('v2.1 Exam-Efficiency Banks, 1:2 Lecture:Practice Gate, 841 Pitfall Matcher
   });
   assert.equal(checkup.topErrorCause, '审题漏条件');
   assert.ok(checkup.prompt.includes('西电机电 2028'));
+});
+
+test('v2.2 Contextual Article-Vocab Engine covers all 20 tricky words, highlights inflections, and imports AI JSON / plain text', () => {
+  assert.equal(BUILTIN_VOCAB_PASSAGES.length, 6);
+  const coveredWords = new Set(
+    BUILTIN_VOCAB_PASSAGES.flatMap((p) => p.targetWords.map((tw) => tw.word.toLowerCase()))
+  );
+  for (const tv of ENGLISH1_TRICKY_VOCAB) {
+    assert.ok(coveredWords.has(tv.word.toLowerCase()), `Missing tricky word in passages: ${tv.word}`);
+  }
+
+  // Inflection matching (yielded -> yield, practices -> practice)
+  const p2 = BUILTIN_VOCAB_PASSAGES.find((p) => p.id === 'vp-neuro-plasticity');
+  const tokens = tokenizePassageParagraph(p2.paragraphs[1], p2.targetWords);
+  assert.ok(tokens.some((t) => t.normalized === 'yielded' && t.target?.word === 'yield'));
+
+  const sent = extractSentenceForWord(p2.paragraphs[1], 'yielded');
+  assert.ok(sent.includes('longitudinal trials'));
+
+  const prompt = buildAiPassageGeneratorPrompt([{ word: 'blanket', examMeaning: '一刀切的' }]);
+  assert.ok(prompt.includes('blanket'));
+  assert.ok(prompt.includes('targetWords'));
+
+  // Parse fenced Web AI JSON
+  const aiJson = [
+    '```json',
+    JSON.stringify({
+      title: 'Test Passage',
+      zhTitle: '测试短文',
+      topic: '测试',
+      targetWords: [{ word: 'reserve', familiarMeaning: '预订', examMeaning: '保留意见', collocation: 'with reserve' }],
+      paragraphs: ['Critics greeted the draft with noticeable reserve.'],
+      zhTranslation: ['批评者对草案抱有明显保留意见。']
+    }),
+    '```'
+  ].join('\n');
+  const parsedJson = parseImportedVocabPassage(aiJson);
+  assert.equal(parsedJson.ok, true);
+  assert.equal(parsedJson.passage.targetWords[0].word, 'reserve');
+
+  // Parse raw plain-text Economist snippet -> auto-matches tricky words!
+  const plainRes = parseImportedVocabPassage(
+    'Grid Reform\n\nRegulators avoided a blanket ban and sought to address structural practices.',
+    ENGLISH1_TRICKY_VOCAB
+  );
+  assert.equal(plainRes.ok, true);
+  assert.equal(plainRes.passage.title, 'Grid Reform');
+  assert.ok(plainRes.passage.targetWords.some((w) => w.word === 'blanket'));
+  assert.ok(plainRes.passage.targetWords.some((w) => w.word === 'address'));
+  assert.ok(plainRes.passage.targetWords.some((w) => w.word === 'practice'));
 });

@@ -31,7 +31,8 @@ import {
   type SessionActivityType,
   type ShelvedRange,
   type SubjectCode,
-  type SyllabusDocument
+  type SyllabusDocument,
+  type VocabPassage
 } from '@scheduler';
 import {
   fetchStaticPlanFromUrl,
@@ -244,8 +245,10 @@ interface KyanStoreState {
   thoughts: ThoughtItem[];
   energyLogs: EnergyLogEntry[];
 
-  // v2.1 Kaoyan Exam-Efficiency Engine
+  // v2.1–v2.2 Kaoyan Exam-Efficiency & Article-Vocab Engine
   contextVocabCards: ContextVocabItem[];
+  customPassages: VocabPassage[];
+  completedPassageDates: Record<string, string>;
   feynmanNotes: FeynmanNoteEntry[];
   mockExamLogs: MockExamRecord[];
 
@@ -405,8 +408,21 @@ interface KyanStoreState {
     logicTip?: string;
   }) => void;
   reviewContextVocabCard: (id: string, mastery: MasteryLevel) => void;
+  gradeWordFromPassage: (params: {
+    word: string;
+    familiarMeaning?: string;
+    examMeaning: string;
+    example: string;
+    logicTip?: string;
+    mastery: MasteryLevel;
+  }) => void;
+  addCustomPassage: (passage: VocabPassage) => void;
+  deleteCustomPassage: (id: string) => void;
+  completeVocabPassage: (passage: VocabPassage) => void;
   saveFeynmanNote: (bullets: [string, string, string]) => void;
   addMockExamLog: (entry: Omit<MockExamRecord, 'id'>) => void;
+  exportFullLocalBackupJson: () => string;
+  importFullLocalBackupJson: (rawJson: string) => { ok: boolean; error?: string };
 }
 
 export function getRealTodayIso(): string {
@@ -743,6 +759,8 @@ export const useKyanStore = create<KyanStoreState>()(
       thoughts: INITIAL_THOUGHTS,
       energyLogs: INITIAL_ENERGY,
       contextVocabCards: INITIAL_CONTEXT_VOCAB,
+      customPassages: [],
+      completedPassageDates: {},
       feynmanNotes: [],
       mockExamLogs: [],
 
@@ -1033,6 +1051,12 @@ export const useKyanStore = create<KyanStoreState>()(
             ...payload,
             thoughts_snapshot: s.thoughts as unknown as Array<Record<string, unknown>>,
             energy_logs_snapshot: s.energyLogs as unknown as Array<Record<string, unknown>>,
+            feynman_notes_snapshot: s.feynmanNotes as unknown as Array<Record<string, unknown>>,
+            mock_exam_logs_snapshot: s.mockExamLogs as unknown as Array<Record<string, unknown>>,
+            context_vocab_snapshot: s.contextVocabCards as unknown as Array<Record<string, unknown>>,
+            custom_passages_snapshot: s.customPassages as unknown as Array<Record<string, unknown>>,
+            completed_passage_dates: s.completedPassageDates,
+            sessions_snapshot: s.sessions.slice(0, 60) as unknown as Array<Record<string, unknown>>,
             updated_at: nowIso
           });
           if (ghRes.synced) {
@@ -1188,8 +1212,15 @@ export const useKyanStore = create<KyanStoreState>()(
         const nextSyllabus = incomingSyl
           ? sanitizeActiveSyllabus(incomingSyl, safeFallback)
           : safeFallback;
+        const localPhotoById = new Map<string, string | null | undefined>();
+        for (const m of s.mistakes) {
+          if (m.imageDataUrl) localPhotoById.set(m.id, m.imageDataUrl);
+        }
         const nextMistakes = Array.isArray(row.mistakes_snapshot) && row.mistakes_snapshot.length > 0
-          ? (row.mistakes_snapshot as unknown as MistakeItem[])
+          ? (row.mistakes_snapshot as unknown as MistakeItem[]).map((m) => ({
+              ...m,
+              imageDataUrl: m.imageDataUrl ?? localPhotoById.get(m.id) ?? null
+            }))
           : s.mistakes;
         const nextThoughts =
           Array.isArray(row.thoughts_snapshot) && row.thoughts_snapshot.length > 0
@@ -1199,18 +1230,73 @@ export const useKyanStore = create<KyanStoreState>()(
           Array.isArray(row.energy_logs_snapshot) && row.energy_logs_snapshot.length > 0
             ? (row.energy_logs_snapshot as unknown as EnergyLogEntry[])
             : s.energyLogs;
+        const nextFeynman =
+          Array.isArray(row.feynman_notes_snapshot) && row.feynman_notes_snapshot.length > 0
+            ? (row.feynman_notes_snapshot as unknown as FeynmanNoteEntry[])
+            : s.feynmanNotes;
+        const nextMocks =
+          Array.isArray(row.mock_exam_logs_snapshot) && row.mock_exam_logs_snapshot.length > 0
+            ? (row.mock_exam_logs_snapshot as unknown as MockExamRecord[])
+            : s.mockExamLogs;
+        const nextVocab =
+          Array.isArray(row.context_vocab_snapshot) && row.context_vocab_snapshot.length > 0
+            ? (row.context_vocab_snapshot as unknown as ContextVocabItem[])
+            : s.contextVocabCards;
+        const nextPassages =
+          Array.isArray(row.custom_passages_snapshot) && row.custom_passages_snapshot.length > 0
+            ? (row.custom_passages_snapshot as unknown as VocabPassage[])
+            : s.customPassages;
+        const nextCompletedPassages =
+          row.completed_passage_dates && typeof row.completed_passage_dates === 'object'
+            ? { ...s.completedPassageDates, ...row.completed_passage_dates }
+            : s.completedPassageDates;
+
+        // Merge incoming sessions (e.g. mobile focus-lock sessions) by unique ID without dropping local history
+        let nextSessions = s.sessions;
+        if (Array.isArray(row.sessions_snapshot) && row.sessions_snapshot.length > 0) {
+          const byId = new Map<string, FocusSessionRecord>();
+          for (const rec of s.sessions) byId.set(rec.id, rec);
+          for (const rec of row.sessions_snapshot as unknown as FocusSessionRecord[]) {
+            if (rec?.id) byId.set(rec.id, rec);
+          }
+          nextSessions = Array.from(byId.values()).sort((a, b) =>
+            (b.startedAt || '').localeCompare(a.startedAt || '')
+          );
+        }
+
+        // Merge actual_minutes_by_date taking max per subject/day so mobile minutes add cleanly without zeroing desktop
+        const incomingActual = (row.actual_minutes_by_date ?? {}) as Record<
+          string,
+          Record<SubjectCode, number>
+        >;
+        const mergedActual: Record<string, Record<SubjectCode, number>> = {
+          ...s.actualMinutesByDate
+        };
+        for (const [dt, rec] of Object.entries(incomingActual)) {
+          const prev = mergedActual[dt] ?? { math1: 0, mech841: 0, english1: 0, politics: 0 };
+          mergedActual[dt] = {
+            math1: Math.max(prev.math1 ?? 0, rec?.math1 ?? 0),
+            mech841: Math.max(prev.mech841 ?? 0, rec?.mech841 ?? 0),
+            english1: Math.max(prev.english1 ?? 0, rec?.english1 ?? 0),
+            politics: Math.max(prev.politics ?? 0, rec?.politics ?? 0)
+          };
+        }
 
         set({
           activeSyllabus: nextSyllabus,
           shelvedRanges: Array.isArray(row.shelved_ranges) ? row.shelved_ranges : s.shelvedRanges,
           overloadDates: (row.overload_dates as Record<string, OverloadMode>) ?? s.overloadDates,
-          completedTaskIds: row.completed_task_ids ?? s.completedTaskIds,
-          actualMinutesByDate:
-            (row.actual_minutes_by_date as Record<string, Record<SubjectCode, number>>) ??
-            s.actualMinutesByDate,
+          completedTaskIds: { ...s.completedTaskIds, ...(row.completed_task_ids ?? {}) },
+          actualMinutesByDate: mergedActual,
           mistakes: nextMistakes,
           thoughts: nextThoughts,
           energyLogs: nextEnergy,
+          feynmanNotes: nextFeynman,
+          mockExamLogs: nextMocks,
+          contextVocabCards: nextVocab,
+          customPassages: nextPassages,
+          completedPassageDates: nextCompletedPassages,
+          sessions: nextSessions,
           planUpdatedAt: row.updated_at,
           lastSyncedAt: new Date().toISOString(),
           dirtySyncPending: false,
@@ -2210,7 +2296,7 @@ export const useKyanStore = create<KyanStoreState>()(
         const card: ContextVocabItem = {
           id: uid('ev'),
           word: cleanWord,
-          familiarMeaning: familiarMeaning.trim() || '自定义词条',
+          familiarMeaning: familiarMeaning.trim() || '语境生词',
           examMeaning: examMeaning.trim(),
           example: example.trim(),
           logicTip: logicTip.trim(),
@@ -2223,6 +2309,7 @@ export const useKyanStore = create<KyanStoreState>()(
         };
         set({ contextVocabCards: [card, ...get().contextVocabCards] });
         get().showToast(`已收录真题语境词「${cleanWord}」`);
+        get().scheduleAutoCloudPush();
       },
 
       reviewContextVocabCard: (id, mastery) => {
@@ -2260,6 +2347,85 @@ export const useKyanStore = create<KyanStoreState>()(
           )
         });
         s.showToast(`「${target.word}」→ 下次复查 ${updated.nextReviewDate}`);
+        get().scheduleAutoCloudPush();
+      },
+
+      gradeWordFromPassage: ({ word, familiarMeaning = '', examMeaning, example, logicTip = '', mastery }) => {
+        const s = get();
+        const clean = word.trim();
+        if (!clean) return;
+        const existing = s.contextVocabCards.find(
+          (c) => c.word.toLowerCase() === clean.toLowerCase()
+        );
+        if (existing) {
+          s.reviewContextVocabCard(existing.id, mastery);
+          return;
+        }
+        const initialDays = mastery === 'mastered' ? 7 : mastery === 'fuzzy' ? 3 : 1;
+        const initialStep = mastery === 'mastered' ? 2 : mastery === 'fuzzy' ? 1 : 0;
+        const nextCard: ContextVocabItem = {
+          id: uid('ev'),
+          word: clean,
+          familiarMeaning: familiarMeaning.trim() || '文章摘录',
+          examMeaning: examMeaning.trim() || '语境待补充',
+          example: example.trim(),
+          logicTip: logicTip.trim(),
+          masteryLevel: mastery,
+          intervalStep: initialStep,
+          intervalDays: initialDays,
+          reviewCount: 1,
+          lastReviewedDate: s.selectedDate,
+          nextReviewDate: addDays(s.selectedDate, initialDays)
+        };
+        set({ contextVocabCards: [nextCard, ...s.contextVocabCards] });
+        s.showToast(`已收录「${clean}」→ ${nextCard.nextReviewDate} 复查`);
+        get().scheduleAutoCloudPush();
+      },
+
+      addCustomPassage: (passage) => {
+        set({ customPassages: [passage, ...get().customPassages] });
+        get().showToast(`已导入文章「${passage.zhTitle || passage.title}」并同步双端`);
+        get().scheduleAutoCloudPush();
+      },
+
+      deleteCustomPassage: (id) => {
+        set({ customPassages: get().customPassages.filter((p) => p.id !== id) });
+        get().scheduleAutoCloudPush();
+      },
+
+      completeVocabPassage: (passage) => {
+        const s = get();
+        const today = s.selectedDate;
+        const mins = Math.max(3, passage.estimatedMinutes || 5);
+        const dayActual = {
+          ...(s.actualMinutesByDate[today] ?? { math1: 0, mech841: 0, english1: 0, politics: 0 })
+        };
+        dayActual.english1 = (dayActual.english1 ?? 0) + mins;
+
+        const sessionRec: FocusSessionRecord = {
+          id: uid('fs-art'),
+          taskId: null,
+          taskTitle: `以文记词 · ${passage.zhTitle || passage.title}`,
+          planDate: today,
+          subject: 'english1',
+          mode: 'standard',
+          activityType: 'practice',
+          plannedMinutes: mins,
+          actualSeconds: mins * 60,
+          status: 'completed',
+          startedAt: new Date().toISOString(),
+          endedAt: new Date().toISOString(),
+          interrupted: false
+        };
+
+        set({
+          completedPassageDates: { ...s.completedPassageDates, [passage.id]: today },
+          vocabCheckedDates: { ...s.vocabCheckedDates, [today]: true },
+          actualMinutesByDate: { ...s.actualMinutesByDate, [today]: dayActual },
+          sessions: [sessionRec, ...s.sessions]
+        });
+        s.showToast(`已完成精读打卡（英语一 +${mins}m，已同步双端）`);
+        get().scheduleAutoCloudPush();
       },
 
       saveFeynmanNote: (bullets) => {
@@ -2276,6 +2442,7 @@ export const useKyanStore = create<KyanStoreState>()(
           activeSheet: null
         });
         get().showToast('已保存 60 秒费曼收尾 · 明早自动推送为首张抽背卡');
+        get().scheduleAutoCloudPush();
       },
 
       addMockExamLog: (entry) => {
@@ -2285,6 +2452,88 @@ export const useKyanStore = create<KyanStoreState>()(
           activeSheet: null
         });
         get().showToast(`已记录模考 ${entry.score}/${entry.totalScore} 分`);
+        get().scheduleAutoCloudPush();
+      },
+
+      exportFullLocalBackupJson: () => {
+        const s = get();
+        return JSON.stringify(
+          {
+            format: 'kyanfocus-backup-v2',
+            exportedAt: new Date().toISOString(),
+            data: {
+              activeSyllabus: s.activeSyllabus,
+              overloadDates: s.overloadDates,
+              shelvedRanges: s.shelvedRanges,
+              completedTaskIds: s.completedTaskIds,
+              skippedTaskIds: s.skippedTaskIds,
+              vocabCheckedDates: s.vocabCheckedDates,
+              actualMinutesByDate: s.actualMinutesByDate,
+              sessions: s.sessions,
+              mistakes: s.mistakes, // includes full base64 imageDataUrl!
+              thoughts: s.thoughts,
+              energyLogs: s.energyLogs,
+              contextVocabCards: s.contextVocabCards,
+              customPassages: s.customPassages,
+              completedPassageDates: s.completedPassageDates,
+              feynmanNotes: s.feynmanNotes,
+              mockExamLogs: s.mockExamLogs,
+              violations: s.violations,
+              subjectResources: s.subjectResources,
+              taskResources: s.taskResources
+            }
+          },
+          null,
+          2
+        );
+      },
+
+      importFullLocalBackupJson: (rawJson) => {
+        try {
+          const parsed = JSON.parse(rawJson) as {
+            format?: string;
+            data?: Record<string, unknown>;
+          };
+          const d = (parsed?.data ?? parsed) as Partial<KyanStoreState>;
+          if (!d || typeof d !== 'object') {
+            return { ok: false, error: '备份文件格式无效' };
+          }
+          const s = get();
+          set({
+            activeSyllabus: d.activeSyllabus
+              ? sanitizeActiveSyllabus(d.activeSyllabus, s.activeSyllabus)
+              : s.activeSyllabus,
+            overloadDates: d.overloadDates ?? s.overloadDates,
+            shelvedRanges: Array.isArray(d.shelvedRanges) ? d.shelvedRanges : s.shelvedRanges,
+            completedTaskIds: d.completedTaskIds ?? s.completedTaskIds,
+            skippedTaskIds: d.skippedTaskIds ?? s.skippedTaskIds,
+            vocabCheckedDates: d.vocabCheckedDates ?? s.vocabCheckedDates,
+            actualMinutesByDate: d.actualMinutesByDate ?? s.actualMinutesByDate,
+            sessions: Array.isArray(d.sessions) ? d.sessions : s.sessions,
+            mistakes: Array.isArray(d.mistakes) ? d.mistakes : s.mistakes,
+            thoughts: Array.isArray(d.thoughts) ? d.thoughts : s.thoughts,
+            energyLogs: Array.isArray(d.energyLogs) ? d.energyLogs : s.energyLogs,
+            contextVocabCards: Array.isArray(d.contextVocabCards) && d.contextVocabCards.length > 0
+              ? d.contextVocabCards
+              : s.contextVocabCards,
+            customPassages: Array.isArray(d.customPassages) ? d.customPassages : s.customPassages,
+            completedPassageDates: d.completedPassageDates ?? s.completedPassageDates,
+            feynmanNotes: Array.isArray(d.feynmanNotes) ? d.feynmanNotes : s.feynmanNotes,
+            mockExamLogs: Array.isArray(d.mockExamLogs) ? d.mockExamLogs : s.mockExamLogs,
+            violations: Array.isArray(d.violations) ? d.violations : s.violations,
+            subjectResources: d.subjectResources ?? s.subjectResources,
+            taskResources: d.taskResources ?? s.taskResources,
+            planUpdatedAt: new Date().toISOString()
+          });
+          get().showToast('已完整恢复本地备份（含全部错题原图与文章词库）');
+          get().scheduleAutoCloudPush();
+          return { ok: true };
+        } catch (err) {
+          return {
+            ok: false,
+            error: err instanceof Error ? err.message : '解析备份文件失败'
+          };
+        }
       }
     }),
     {
@@ -2329,6 +2578,8 @@ export const useKyanStore = create<KyanStoreState>()(
             Array.isArray(persisted.contextVocabCards) && persisted.contextVocabCards.length > 0
               ? persisted.contextVocabCards
               : currentState.contextVocabCards,
+          customPassages: Array.isArray(persisted.customPassages) ? persisted.customPassages : [],
+          completedPassageDates: persisted.completedPassageDates ?? {},
           feynmanNotes: Array.isArray(persisted.feynmanNotes) ? persisted.feynmanNotes : [],
           mockExamLogs: Array.isArray(persisted.mockExamLogs) ? persisted.mockExamLogs : [],
           activeSyllabus: sanitizeActiveSyllabus(
@@ -2360,6 +2611,8 @@ export const useKyanStore = create<KyanStoreState>()(
         thoughts: state.thoughts,
         energyLogs: state.energyLogs,
         contextVocabCards: state.contextVocabCards,
+        customPassages: state.customPassages,
+        completedPassageDates: state.completedPassageDates,
         feynmanNotes: state.feynmanNotes,
         mockExamLogs: state.mockExamLogs,
         violations: state.violations,

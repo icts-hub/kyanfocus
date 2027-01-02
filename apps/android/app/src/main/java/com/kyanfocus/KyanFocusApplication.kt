@@ -26,6 +26,9 @@ class KyanFocusApplication : Application() {
         super.onCreate()
         repository = KyanRepository(this)
         AicyNotificationHelper.ensureChannels(this)
+        FocusLockManager.onFocusLockCompleted = { subject, taskTitle, elapsedSec ->
+            repository.recordCompletedMobileFocus(subject, taskTitle, (elapsedSec / 60).coerceAtLeast(1))
+        }
         faceDownMonitor = FaceDownLockMonitor(this) {
             val next = repository.tasks.value.firstOrNull { !it.completed }
             FaceDownLockMonitor.triggerQuickDeskFocus(

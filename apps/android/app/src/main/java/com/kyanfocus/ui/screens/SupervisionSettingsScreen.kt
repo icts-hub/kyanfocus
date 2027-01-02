@@ -1,6 +1,8 @@
 package com.kyanfocus.ui.screens
 
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -89,6 +91,40 @@ fun SupervisionSettingsScreen(
     var webAiUrl by remember(settings.webAiUrl) { mutableStateOf(settings.webAiUrl) }
     var mirrorPrefix by remember(settings.otaMirrorPrefix) { mutableStateOf(settings.otaMirrorPrefix) }
     var pairingCodeInput by remember { mutableStateOf("") }
+
+    val exportBackupLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        if (uri != null) {
+            runCatching {
+                val json = repository.exportFullLocalBackupJson()
+                context.contentResolver.openOutputStream(uri)?.use { out ->
+                    out.write(json.toByteArray(Charsets.UTF_8))
+                }
+                Toast.makeText(context, "已导出本地完整备份 (.kyanbackup)", Toast.LENGTH_SHORT).show()
+            }.onFailure {
+                Toast.makeText(context, "导出失败：${it.message}", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    val importBackupLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            runCatching {
+                val text = context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+                val res = repository.importFullLocalBackupJson(text)
+                Toast.makeText(
+                    context,
+                    res.getOrElse { "导入失败：${it.message}" },
+                    Toast.LENGTH_LONG
+                ).show()
+            }.onFailure {
+                Toast.makeText(context, "读取备份失败：${it.message}", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
 
     LaunchedEffect(Unit) {
         audit = UsageStatsHelper.auditPermissions(context)
@@ -667,9 +703,47 @@ fun SupervisionSettingsScreen(
             }
         }
 
-        // 5. Native APK OTA Update Card
+        // 5. Native APK OTA Update & Full Local Backup Card
         item {
             KyanGroupedCard(padding = PaddingValues(16.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "本地完整备份（支持与 PC 互导）",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = colors.textPrimary,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                Spacer(Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    KyanSpringPillButton(
+                        text = "导出 .kyanbackup",
+                        primary = false,
+                        onClick = {
+                            exportBackupLauncher.launch("kyanfocus-${java.time.LocalDate.now()}.kyanbackup")
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
+                    KyanSpringPillButton(
+                        text = "导入恢复",
+                        primary = false,
+                        onClick = {
+                            importBackupLauncher.launch(arrayOf("application/json", "*/*"))
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                Spacer(Modifier.height(12.dp))
+                KyanHairline()
+                Spacer(Modifier.height(12.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,

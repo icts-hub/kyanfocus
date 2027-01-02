@@ -68,6 +68,11 @@ object FocusLockManager {
     @Volatile
     private var appContextRef: Context? = null
 
+    @Volatile
+    private var startedDurationSeconds: Int = 0
+
+    var onFocusLockCompleted: ((subject: SubjectCode, taskTitle: String, elapsedSeconds: Int) -> Unit)? = null
+
     fun setUserAllowedPackages(packages: Set<String>) {
         userAllowedPackages = packages
     }
@@ -92,6 +97,7 @@ object FocusLockManager {
         sessionId: String? = null
     ) {
         appContextRef = context.applicationContext
+        startedDurationSeconds = durationSeconds.coerceAtLeast(60)
         _state.value = FocusLockState(
             isLocked = true,
             origin = origin,
@@ -124,6 +130,9 @@ object FocusLockManager {
         }
         AicyNotificationHelper.cancelOngoingFocus(ctx)
         if (completedNaturally && prev.origin != "quiz_gate") {
+            if (prev.origin != "desktop_win" && startedDurationSeconds >= 60) {
+                onFocusLockCompleted?.invoke(prev.subject, prev.taskTitle, startedDurationSeconds)
+            }
             AicyNotificationHelper.fireAicyPulse(
                 context = ctx,
                 title = "本轮专注已完成 · ${prev.subject.displayName}",

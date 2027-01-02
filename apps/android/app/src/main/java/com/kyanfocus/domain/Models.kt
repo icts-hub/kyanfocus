@@ -60,6 +60,7 @@ data class MistakeCard(
     val pageNo: String = "",
     val questionNo: String = "",
     val coreInsight: String,
+    val errorCause: String = "",
     val photoUri: String? = null,
     val mastery: MasteryLevel = MasteryLevel.FUZZY,
     val intervalStep: Int = 1,
