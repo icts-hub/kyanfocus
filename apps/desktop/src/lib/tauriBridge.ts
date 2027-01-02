@@ -341,6 +341,53 @@ export async function openWebAiUrlBridge(url: string): Promise<boolean> {
 
 // ── Phase 2: Pre-OTA Safe Restart Teardown Hook ──────────────────────────────────
 
+export interface NativeOtaManifestResult {
+  bodyJson: string;
+  sourceLabel: string;
+  usedProxy: string | null;
+  usedMirror: string | null;
+}
+
+export async function getSystemProxyUrlNative(): Promise<string | null> {
+  return tauriInvoke<string | null>('get_system_proxy_url');
+}
+
+export async function fetchOtaManifestNative(
+  mirrorPrefix?: string
+): Promise<{ ok: true; data: NativeOtaManifestResult } | { ok: false; error: string }> {
+  if (!isTauriRuntime()) {
+    return { ok: false, error: '非桌面运行环境' };
+  }
+  try {
+    const { invoke } = await import('@tauri-apps/api/core');
+    const data = await invoke<NativeOtaManifestResult>('fetch_ota_manifest_native', {
+      mirrorPrefix: mirrorPrefix?.trim() || null
+    });
+    return { ok: true, data };
+  } catch (err) {
+    return { ok: false, error: typeof err === 'string' ? err : '原生更新清单拉取失败' };
+  }
+}
+
+export async function downloadAndLaunchInstallerNative(
+  rawInstallerUrl: string,
+  mirrorPrefix?: string
+): Promise<{ ok: boolean; message: string }> {
+  if (!isTauriRuntime()) {
+    return { ok: false, message: '仅 Windows 客户端支持直接安装' };
+  }
+  try {
+    const { invoke } = await import('@tauri-apps/api/core');
+    const message = await invoke<string>('download_and_launch_installer_native', {
+      rawInstallerUrl,
+      mirrorPrefix: mirrorPrefix?.trim() || null
+    });
+    return { ok: true, message };
+  } catch (err) {
+    return { ok: false, message: typeof err === 'string' ? err : '下载安装包失败' };
+  }
+}
+
 export async function prepareSafeOtaRestart(): Promise<SafeRestartReport> {
   const res = await tauriInvoke<SafeRestartReport>('prepare_safe_ota_restart');
   return (

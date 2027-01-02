@@ -364,3 +364,114 @@ fn xml_escape(s: &str) -> String {
         .replace('"', "&quot;")
         .replace('\'', "&apos;")
 }
+
+/// Read the active Windows 11 system proxy (`HKCU\Software\Microsoft\Windows\CurrentVersion\Internet Settings`)
+/// so Tauri's Rust `reqwest` / `tauri-plugin-updater` automatically honors Clash / v2rayN / Windows Proxy.
+pub fn get_windows_system_proxy() -> Option<String> {
+    #[cfg(target_os = "windows")]
+    {
+        use windows::core::PCWSTR;
+        use windows::Win32::System::Registry::{
+            RegCloseKey, RegOpenKeyExW, RegQueryValueExW, HKEY, HKEY_CURRENT_USER, KEY_READ,
+        };
+
+        let subkey = to_wide("Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings");
+        let enable_name = to_wide("ProxyEnable");
+        let server_name = to_wide("ProxyServer");
+        let mut hkey = HKEY::default();
+
+        unsafe {
+            if RegOpenKeyExW(
+                HKEY_CURRENT_USER,
+                PCWSTR(subkey.as_ptr()),
+                0,
+                KEY_READ,
+                &mut hkey,
+            )
+            .is_err()
+            {
+                return None;
+            }
+
+            let mut enabled_val: u32 = 0;
+            let mut enabled_len: u32 = std::mem::size_of::<u32>() as u32;
+            let enable_ok = RegQueryValueExW(
+                hkey,
+                PCWSTR(enable_name.as_ptr()),
+                None,
+                None,
+                Some(&mut enabled_val as *mut u32 as *mut u8),
+                Some(&mut enabled_len),
+            )
+            .is_ok();
+
+            if !enable_ok || enabled_val == 0 {
+                let _ = RegCloseKey(hkey);
+                return None;
+            }
+
+            let mut buf_bytes = vec![0u8; 1024];
+            let mut buf_len = buf_bytes.len() as u32;
+            let server_ok = RegQueryValueExW(
+                hkey,
+                PCWSTR(server_name.as_ptr()),
+                None,
+                None,
+                Some(buf_bytes.as_mut_ptr()),
+                Some(&mut buf_len),
+            )
+            .is_ok();
+            let _ = RegCloseKey(hkey);
+
+            if !server_ok || buf_len < 2 {
+                return None;
+            }
+
+            let u16_len = (buf_len as usize) / 2;
+            let wide: Vec<u16> = buf_bytes[..u16_len * 2]
+                .chunks_exact(2)
+                .map(|c| u16::from_le_bytes([c[0], c[1]]))
+                .take_while(|&v| v != 0)
+                .collect();
+            let raw = String::from_utf16_lossy(&wide).trim().to_string();
+            return normalize_proxy_string(&raw);
+        }
+    }
+
+    #[cfg(not(target_os = "windows"))]
+    {
+        None
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn normalize_proxy_string(raw: &str) -> Option<String> {
+    if raw.is_empty() {
+        return None;
+    }
+    if raw.contains("://") {
+        return Some(raw.to_string());
+    }
+    if raw.contains('=') {
+        let mut http_val: Option<String> = None;
+        let mut https_val: Option<String> = None;
+        let mut socks_val: Option<String> = None;
+        for part in raw.split(';') {
+            if let Some((k, v)) = part.split_once('=') {
+                let key = k.trim().to_ascii_lowercase();
+                let val = v.trim();
+                if val.is_empty() {
+                    continue;
+                }
+                match key.as_str() {
+                    "https" => https_val = Some(format!("http://{val}")),
+                    "http" => http_val = Some(format!("http://{val}")),
+                    "socks" => socks_val = Some(format!("socks5://{val}")),
+                    _ => {}
+                }
+            }
+        }
+        return https_val.or(http_val).or(socks_val);
+    }
+    Some(format!("http://{raw}"))
+}

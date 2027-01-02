@@ -31,18 +31,22 @@ export function UpdateSheet() {
   const [stageText, setStageText] = useState('');
 
   useEffect(() => {
-    if (activeSheet === 'update' && !otaInfo && !otaChecking) {
+    if (activeSheet === 'update' && !otaChecking && (!otaInfo || !otaInfo.available || otaInfo.error)) {
       void checkOtaUpdate(true);
     }
-  }, [activeSheet, otaInfo, otaChecking, checkOtaUpdate]);
+  }, [activeSheet]);
 
   const handleInstall = async () => {
     setInstalling(true);
     setProgress(5);
-    const res = await downloadAndInstallOtaWithSafeHook((pct, text) => {
-      setProgress(pct);
-      setStageText(text);
-    });
+    const res = await downloadAndInstallOtaWithSafeHook(
+      (pct, text) => {
+        setProgress(pct);
+        setStageText(text);
+      },
+      otaInfo?.downloadUrl,
+      otaMirrorPrefix
+    );
     setInstalling(false);
     showToast(res.message);
   };
@@ -72,7 +76,7 @@ export function UpdateSheet() {
               </span>
             </div>
             <div className="text-[12px]" style={{ color: 'var(--kf-text-tertiary)' }}>
-              {otaMirrorPrefix ? otaMirrorPrefix : 'GitHub Releases'}
+              {otaInfo?.sourceLabel || (otaMirrorPrefix ? otaMirrorPrefix : 'GitHub Releases')}
             </div>
           </div>
 

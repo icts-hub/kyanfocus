@@ -20,7 +20,7 @@ use tauri::{
     WebviewWindow, WindowEvent,
 };
 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
-use updater::SafeRestartReport;
+use updater::{NativeOtaManifestResult, SafeRestartReport};
 use win11_native::{AutostartStatus, WindowStateSnapshot};
 use workspace_launcher::WorkspaceLaunchResult;
 
@@ -427,6 +427,28 @@ fn prepare_safe_ota_restart(
     updater::prepare_safe_ota_restart(&app, &guard)
 }
 
+#[tauri::command]
+fn get_system_proxy_url() -> Option<String> {
+    win11_native::get_windows_system_proxy()
+}
+
+#[tauri::command]
+fn fetch_ota_manifest_native(
+    mirror_prefix: Option<String>,
+) -> Result<NativeOtaManifestResult, String> {
+    updater::fetch_ota_manifest_native(mirror_prefix)
+}
+
+#[tauri::command]
+fn download_and_launch_installer_native(
+    app: AppHandle,
+    guard: State<'_, GuardState>,
+    raw_installer_url: String,
+    mirror_prefix: Option<String>,
+) -> Result<String, String> {
+    updater::download_and_launch_installer_native(&app, &guard, &raw_installer_url, mirror_prefix)
+}
+
 fn setup_tray(app: &AppHandle) -> tauri::Result<()> {
     let show_item = MenuItem::with_id(app, "show", "打开主窗口", true, None::<&str>)?;
     let island_item =
@@ -754,7 +776,10 @@ pub fn run() {
             copy_image_to_clipboard,
             copy_text_to_clipboard,
             open_web_ai_url,
-            prepare_safe_ota_restart
+            prepare_safe_ota_restart,
+            get_system_proxy_url,
+            fetch_ota_manifest_native,
+            download_and_launch_installer_native
         ])
         .run(tauri::generate_context!())
         .expect("error while running KyanFocus desktop application");

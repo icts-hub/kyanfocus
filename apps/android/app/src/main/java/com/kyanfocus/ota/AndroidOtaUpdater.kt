@@ -52,34 +52,61 @@ object AndroidOtaUpdater {
         return "$prefix$rawUrl"
     }
 
+    private val fallbackMirrors = listOf(
+        "https://wget.la/",
+        "https://gh-proxy.org/",
+        "https://ghproxy.net/"
+    )
+
+    private fun buildCandidateUrls(rawUrl: String, mirrorPrefix: String): List<String> {
+        val list = mutableListOf<String>()
+        val clean = mirrorPrefix.trim()
+        if (clean.isNotBlank()) {
+            list.add(applyMirrorPrefix(rawUrl, clean))
+        }
+        list.add(rawUrl)
+        fallbackMirrors.forEach { m ->
+            val u = applyMirrorPrefix(rawUrl, m)
+            if (!list.contains(u)) list.add(u)
+        }
+        return list
+    }
+
     suspend fun checkForUpdate(mirrorPrefix: String): OtaCheckResult = withContext(Dispatchers.IO) {
-        val manifestUrl = applyMirrorPrefix(BuildConfig.ANDROID_OTA_MANIFEST_URL, mirrorPrefix)
-        runCatching {
-            val req = Request.Builder().url(manifestUrl).build()
-            client.newCall(req).execute().use { resp ->
-                if (!resp.isSuccessful) {
-                    return@withContext OtaCheckResult.Error("拉取更新清单失败（HTTP ${resp.code}）")
+        val candidates = buildCandidateUrls(BuildConfig.ANDROID_OTA_MANIFEST_URL, mirrorPrefix)
+        var lastError = "网络连接异常"
+        for (manifestUrl in candidates) {
+            val attempt = runCatching {
+                val req = Request.Builder().url(manifestUrl).build()
+                client.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) {
+                        error("HTTP ${resp.code}")
+                    }
+                    val body = resp.body?.string().orEmpty()
+                    val json = JSONObject(body)
+                    OtaManifest(
+                        versionCode = json.getInt("versionCode"),
+                        versionName = json.getString("versionName"),
+                        tag = json.optString("tag", "v${json.getString("versionName")}"),
+                        publishedAt = json.optString("publishedAt", ""),
+                        changelog = json.optString("changelog", "包含性能优化与功能更新"),
+                        apkUrl = json.getString("apkUrl"),
+                        sha256 = json.getString("sha256").trim().lowercase()
+                    )
                 }
-                val body = resp.body?.string().orEmpty()
-                val json = JSONObject(body)
-                val manifest = OtaManifest(
-                    versionCode = json.getInt("versionCode"),
-                    versionName = json.getString("versionName"),
-                    tag = json.optString("tag", "v${json.getString("versionName")}"),
-                    publishedAt = json.optString("publishedAt", ""),
-                    changelog = json.optString("changelog", "包含性能优化与功能更新"),
-                    apkUrl = json.getString("apkUrl"),
-                    sha256 = json.getString("sha256").trim().lowercase()
-                )
-                if (manifest.versionCode > BuildConfig.VERSION_CODE) {
+            }
+            if (attempt.isSuccess) {
+                val manifest = attempt.getOrThrow()
+                return@withContext if (manifest.versionCode > BuildConfig.VERSION_CODE) {
                     OtaCheckResult.UpdateAvailable(manifest)
                 } else {
                     OtaCheckResult.UpToDate(BuildConfig.VERSION_NAME)
                 }
+            } else {
+                lastError = attempt.exceptionOrNull()?.message ?: lastError
             }
-        }.getOrElse { err ->
-            OtaCheckResult.Error(err.message ?: "网络连接异常，可在设置中配置弱网镜像前缀")
         }
+        OtaCheckResult.Error("拉取更新清单失败（$lastError）")
     }
 
     suspend fun downloadVerifyAndInstall(
@@ -101,50 +128,65 @@ object AndroidOtaUpdater {
             return@withContext OtaInstallResult.NeedsInstallPermission
         }
 
-        val downloadUrl = applyMirrorPrefix(manifest.apkUrl, mirrorPrefix)
+        val candidates = buildCandidateUrls(manifest.apkUrl, mirrorPrefix)
         val outDir = File(context.cacheDir, "updates").apply { mkdirs() }
         val apkFile = File(outDir, "kyanfocus-${manifest.tag}.apk")
 
-        try {
-            onProgress(5, "正在连接 GitHub Releases 下载安装包…")
-            val req = Request.Builder().url(downloadUrl).build()
-            client.newCall(req).execute().use { resp ->
-                if (!resp.isSuccessful) {
-                    return@withContext OtaInstallResult.Failed("APK 下载失败（HTTP ${resp.code}）")
-                }
-                val body = resp.body ?: return@withContext OtaInstallResult.Failed("空响应体")
-                val totalBytes = body.contentLength()
-                val digest = MessageDigest.getInstance("SHA-256")
-                var downloaded = 0L
+        var lastFail = "下载失败"
+        var verifiedOk = false
 
-                body.byteStream().use { input ->
-                    FileOutputStream(apkFile).use { output ->
-                        val buffer = ByteArray(16 * 1024)
-                        while (true) {
-                            val read = input.read(buffer)
-                            if (read <= 0) break
-                            output.write(buffer, 0, read)
-                            digest.update(buffer, 0, read)
-                            downloaded += read
-                            if (totalBytes > 0) {
-                                val pct = ((downloaded * 90) / totalBytes).toInt().coerceIn(5, 95)
-                                onProgress(pct, "正在下载新版 APK… $pct%")
+        for ((idx, downloadUrl) in candidates.withIndex()) {
+            try {
+                apkFile.delete()
+                onProgress(5, if (idx == 0) "正在下载安装包…" else "切换镜像通道重试下载…")
+                val req = Request.Builder().url(downloadUrl).build()
+                client.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) {
+                        error("HTTP ${resp.code}")
+                    }
+                    val body = resp.body ?: error("空响应体")
+                    val totalBytes = body.contentLength()
+                    val digest = MessageDigest.getInstance("SHA-256")
+                    var downloaded = 0L
+
+                    body.byteStream().use { input ->
+                        FileOutputStream(apkFile).use { output ->
+                            val buffer = ByteArray(16 * 1024)
+                            while (true) {
+                                val read = input.read(buffer)
+                                if (read <= 0) break
+                                output.write(buffer, 0, read)
+                                digest.update(buffer, 0, read)
+                                downloaded += read
+                                if (totalBytes > 0) {
+                                    val pct = ((downloaded * 90) / totalBytes).toInt().coerceIn(5, 95)
+                                    onProgress(pct, "正在下载新版 APK… $pct%")
+                                }
                             }
                         }
                     }
-                }
 
-                onProgress(97, "正在校验 SHA-256 完整性…")
-                val computedSha = digest.digest().joinToString("") { "%02x".format(it) }
-                if (manifest.sha256.isNotBlank() && computedSha != manifest.sha256.lowercase()) {
-                    apkFile.delete()
-                    return@withContext OtaInstallResult.Failed(
-                        "SHA-256 校验不匹配，已终止安装以保护设备安全"
-                    )
+                    onProgress(97, "正在校验 SHA-256…")
+                    val computedSha = digest.digest().joinToString("") { "%02x".format(it) }
+                    if (manifest.sha256.isNotBlank() && computedSha != manifest.sha256.lowercase()) {
+                        apkFile.delete()
+                        error("SHA-256 校验不匹配")
+                    }
+                    verifiedOk = true
                 }
+                if (verifiedOk) break
+            } catch (e: Exception) {
+                apkFile.delete()
+                lastFail = e.message ?: "网络异常"
             }
+        }
 
-            onProgress(100, "SHA-256 校验通过，正在唤起系统安装器…")
+        if (!verifiedOk) {
+            return@withContext OtaInstallResult.Failed("更新失败：$lastFail")
+        }
+
+        try {
+            onProgress(100, "校验通过，唤起系统安装器…")
             val apkUri = FileProvider.getUriForFile(
                 context,
                 "${context.packageName}.fileprovider",
@@ -160,8 +202,7 @@ object AndroidOtaUpdater {
             }
             OtaInstallResult.ReadyToInstall
         } catch (e: Exception) {
-            apkFile.delete()
-            OtaInstallResult.Failed("更新失败：${e.message ?: "未知错误"}")
+            OtaInstallResult.Failed("拉起安装器失败：${e.message ?: "未知错误"}")
         }
     }
 }
