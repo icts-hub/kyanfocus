@@ -214,9 +214,8 @@ async fn send_windows_notification(title: String, body: String) {
 // ── v2.0: Independent Always-On-Top Floating Dynamic Island Window ──────────────
 
 fn position_island_top_center(island: &WebviewWindow, width: f64, height: f64) {
-    let w = width.clamp(220.0, 520.0);
+    let w = width.clamp(210.0, 520.0);
     let h = height.clamp(48.0, 320.0);
-    let _ = island.set_size(Size::Logical(LogicalSize::new(w, h)));
     let monitor = island
         .current_monitor()
         .ok()
@@ -226,10 +225,16 @@ fn position_island_top_center(island: &WebviewWindow, width: f64, height: f64) {
         let mon_size = mon.size();
         let mon_pos = mon.position();
         let scale = mon.scale_factor();
-        let w_px = (w * scale) as i32;
+        let w_px = (w * scale).round() as i32;
+        let h_px = (h * scale).round() as i32;
         let x = mon_pos.x + ((mon_size.width as i32) - w_px) / 2;
-        let y = mon_pos.y + (6.0 * scale) as i32;
-        let _ = island.set_position(Position::Physical(PhysicalPosition::new(x, y)));
+        let y = mon_pos.y + (6.0 * scale).round() as i32;
+        if !win11_native::position_island_atomic(island, x, y, w_px, h_px) {
+            let _ = island.set_size(Size::Logical(LogicalSize::new(w, h)));
+            let _ = island.set_position(Position::Physical(PhysicalPosition::new(x, y)));
+        }
+    } else {
+        let _ = island.set_size(Size::Logical(LogicalSize::new(w, h)));
     }
     win11_native::apply_island_surface(island);
 }
@@ -248,8 +253,10 @@ async fn set_island_layout(
             return false;
         }
         position_island_top_center(&island, width, height);
-        let _ = island.set_always_on_top(true);
-        let _ = island.show();
+        if !island.is_visible().unwrap_or(false) {
+            let _ = island.set_always_on_top(true);
+            let _ = island.show();
+        }
         if focus.unwrap_or(false) {
             let _ = island.set_focus();
         }

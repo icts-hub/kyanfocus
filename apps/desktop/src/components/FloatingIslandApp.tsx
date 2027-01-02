@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Play,
   Pause,
@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import {
   emitIslandActionNative,
+  isTauriRuntime,
   listenClipboardImageEvent,
   listenIslandOpenThoughtEvent,
   listenIslandPinnedEvent,
@@ -42,31 +43,117 @@ const DEFAULT_STATE: IslandSyncPayload = {
   activeDrill: null
 };
 
+const DEMO_PREVIEW_STATE: IslandSyncPayload = {
+  mainFocused: false,
+  activeFocus: {
+    subject: 'math1',
+    subjectLabel: '数学一',
+    taskTitle: '高数中值定理专题',
+    remainingSeconds: 2940,
+    progress: 0.35,
+    paused: false
+  },
+  breakCountdownSeconds: 0,
+  nextTask: null,
+  dueMistakeCount: 2,
+  lectureMode: true,
+  guardWarning: { active: false, remaining: 0, offender: '' },
+  aiRelay: null,
+  activeDrill: null
+};
+
 const PILL_SURFACE = {
   background: 'rgba(11, 11, 14, 0.94)',
   boxShadow:
     '0 12px 30px -4px rgba(0, 0, 0, 0.44), 0 0 0 0.5px rgba(255, 255, 255, 0.14), inset 0 0.5px 0 rgba(255, 255, 255, 0.16)'
 } as const;
 
+const HOVER_OPEN_DELAY_MS = 120;
+const HOVER_LEAVE_GRACE_MS = 650;
+const PINNED_AWAY_TUCK_MS = 3200;
+const RESIZE_LEAVE_SHIELD_MS = 750;
+
 /**
  * Pure Alpha-Transparent Apple Dynamic Island Capsule (`label: "island"`):
  * - Hidden (`visible: false`) by default and whenever idle or viewing the main window.
- * - Glides into view ONLY when: focusing in background, Win+Shift+S screenshot captured,
- *   active-recall flashcard triggered (`Alt+R`), inline thought (`Alt+T`), 15s warning,
- *   or manually toggled (`Alt+M`).
- * - Ultra-clean resting capsule (dot + subject + timer + progress ring); hover expands controls.
+ * - Zero `data-tauri-drag-region` on interactive pills so Win32 WebView2 never fires
+ *   spurious HTCAPTION `mouseleave` events or swallows clicks on action buttons.
+ * - Asymmetric hysteresis: tight pill trigger (120ms hover-intent or instant click-to-pin)
+ *   + atomic Win32 resize shield (750ms) + generous expanded hover cushion & leave grace (650ms).
  */
 export function FloatingIslandApp() {
-  const [state, setState] = useState<IslandSyncPayload>(DEFAULT_STATE);
+  const isBrowserDemo =
+    typeof window !== 'undefined' &&
+    !isTauriRuntime() &&
+    new URLSearchParams(window.location.search).get('demo') === '1';
+
+  const [state, setState] = useState<IslandSyncPayload>(
+    isBrowserDemo ? DEMO_PREVIEW_STATE : DEFAULT_STATE
+  );
   const [clipboardImg, setClipboardImg] = useState<ClipboardImagePayload | null>(null);
   const [thoughtOpen, setThoughtOpen] = useState(false);
   const [thoughtText, setThoughtText] = useState('');
   const [drillRevealed, setDrillRevealed] = useState(false);
-  const [hovered, setHovered] = useState(false);
+  const [hoverExpanded, setHoverExpanded] = useState(false);
+  const [pinnedExpanded, setPinnedExpanded] = useState(false);
   const [manuallyPinned, setManuallyPinned] = useState(false);
   const [hiddenByUser, setHiddenByUser] = useState(false);
+
+  const rootRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const lastLayoutKeyRef = useRef<string>('hidden');
+  const openTimerRef = useRef<number | null>(null);
+  const closeTimerRef = useRef<number | null>(null);
+  const resizeGraceUntilRef = useRef<number>(0);
+  const pointerInsideRef = useRef<boolean>(false);
+  const pointerDownInsideRef = useRef<boolean>(false);
+
+  const clearOpenTimer = useCallback(() => {
+    if (openTimerRef.current !== null) {
+      window.clearTimeout(openTimerRef.current);
+      openTimerRef.current = null;
+    }
+  }, []);
+
+  const clearCloseTimer = useCallback(() => {
+    if (closeTimerRef.current !== null) {
+      window.clearTimeout(closeTimerRef.current);
+      closeTimerRef.current = null;
+    }
+  }, []);
+
+  const collapseNow = useCallback(() => {
+    clearOpenTimer();
+    clearCloseTimer();
+    setPinnedExpanded(false);
+    setHoverExpanded(false);
+  }, [clearCloseTimer, clearOpenTimer]);
+
+  const expandAndPin = useCallback(() => {
+    clearOpenTimer();
+    clearCloseTimer();
+    setPinnedExpanded(true);
+    setHoverExpanded(true);
+  }, [clearCloseTimer, clearOpenTimer]);
+
+  useEffect(() => {
+    return () => {
+      clearOpenTimer();
+      clearCloseTimer();
+    };
+  }, [clearCloseTimer, clearOpenTimer]);
+
+  useEffect(() => {
+    const clearDown = () => {
+      pointerDownInsideRef.current = false;
+    };
+    window.addEventListener('pointerup', clearDown);
+    window.addEventListener('pointercancel', clearDown);
+    return () => {
+      window.removeEventListener('pointerup', clearDown);
+      window.removeEventListener('pointercancel', clearDown);
+    };
+  }, []);
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', 'dark');
@@ -90,7 +177,7 @@ export function FloatingIslandApp() {
         setManuallyPinned(pinned);
         setHiddenByUser(!pinned);
         if (!pinned) {
-          setHovered(false);
+          collapseNow();
           setThoughtOpen(false);
           setClipboardImg(null);
         }
@@ -103,7 +190,7 @@ export function FloatingIslandApp() {
     return () => {
       for (const fn of unlisteners) fn();
     };
-  }, []);
+  }, [collapseNow]);
 
   useEffect(() => {
     setDrillRevealed(false);
@@ -136,55 +223,98 @@ export function FloatingIslandApp() {
   );
   const shouldShow = hasTransient || hasBackgroundFocus || manuallyPinned;
 
-  const mode: 'hidden' | 'warning' | 'clipboard' | 'drill' | 'thought' | 'relay' | 'expanded' | 'compact' =
-    !shouldShow
-      ? 'hidden'
-      : state.guardWarning.active
-      ? 'warning'
-      : clipboardImg
-      ? 'clipboard'
-      : state.activeDrill
-      ? 'drill'
-      : thoughtOpen
-      ? 'thought'
-      : state.aiRelay
-      ? 'relay'
-      : hovered
-      ? 'expanded'
-      : 'compact';
+  const isExpandedState = hoverExpanded || pinnedExpanded;
 
-  // Resize transparent native frame with comfortable shadow padding so corners never clip
+  const mode:
+    | 'hidden'
+    | 'warning'
+    | 'clipboard'
+    | 'drill'
+    | 'thought'
+    | 'relay'
+    | 'expanded'
+    | 'compact' = !shouldShow
+    ? 'hidden'
+    : state.guardWarning.active
+    ? 'warning'
+    : clipboardImg
+    ? 'clipboard'
+    : state.activeDrill
+    ? 'drill'
+    : thoughtOpen
+    ? 'thought'
+    : state.aiRelay
+    ? 'relay'
+    : isExpandedState
+    ? 'expanded'
+    : 'compact';
+
+  // Collapse pinned/hover state when clicking away onto another desktop window or pressing Escape
+  useEffect(() => {
+    const onWindowBlur = () => {
+      if (mode !== 'expanded') return;
+      clearCloseTimer();
+      closeTimerRef.current = window.setTimeout(() => {
+        closeTimerRef.current = null;
+        if (!pointerInsideRef.current && !pointerDownInsideRef.current) {
+          collapseNow();
+        }
+      }, 140);
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        if (thoughtOpen) {
+          setThoughtText('');
+          setThoughtOpen(false);
+        } else if (mode === 'expanded') {
+          collapseNow();
+        }
+      }
+    };
+    window.addEventListener('blur', onWindowBlur);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('blur', onWindowBlur);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [mode, thoughtOpen, clearCloseTimer, collapseNow]);
+
+  // Resize transparent native frame atomically; shield against spurious WebView2 resize `mouseleave`
   useEffect(() => {
     const layoutKey = `${mode}:${drillRevealed ? 1 : 0}`;
     if (lastLayoutKeyRef.current === layoutKey) return;
     lastLayoutKeyRef.current = layoutKey;
 
+    if (mode !== 'hidden') {
+      resizeGraceUntilRef.current = Date.now() + RESIZE_LEAVE_SHIELD_MS;
+    }
+
     if (mode === 'hidden') {
-      void setIslandLayoutNative(256, 62, false, false);
+      void setIslandLayoutNative(240, 58, false, false);
     } else if (mode === 'warning') {
-      void setIslandLayoutNative(416, 68, true, false);
+      void setIslandLayoutNative(428, 68, true, false);
     } else if (mode === 'clipboard') {
-      void setIslandLayoutNative(436, 138, true, false);
+      void setIslandLayoutNative(444, 140, true, false);
     } else if (mode === 'drill') {
-      void setIslandLayoutNative(442, drillRevealed ? 240 : 162, true, false);
+      void setIslandLayoutNative(448, drillRevealed ? 242 : 164, true, false);
     } else if (mode === 'thought') {
-      void setIslandLayoutNative(396, 68, true, true);
+      void setIslandLayoutNative(408, 68, true, true);
     } else if (mode === 'relay') {
-      void setIslandLayoutNative(436, 68, true, false);
+      void setIslandLayoutNative(444, 68, true, false);
     } else if (mode === 'expanded') {
-      void setIslandLayoutNative(376, 70, true, false);
+      void setIslandLayoutNative(444, 72, true, false);
     } else {
-      void setIslandLayoutNative(248, 62, true, false);
+      void setIslandLayoutNative(238, 58, true, false);
     }
   }, [mode, drillRevealed]);
 
   const hideNow = () => {
     setManuallyPinned(false);
     setHiddenByUser(true);
-    setHovered(false);
+    collapseNow();
     setThoughtOpen(false);
     setClipboardImg(null);
-    void setIslandLayoutNative(248, 62, false, false);
+    void setIslandLayoutNative(238, 58, false, false);
   };
 
   const submitThought = () => {
@@ -196,21 +326,78 @@ export function FloatingIslandApp() {
     setThoughtOpen(false);
   };
 
+  const handleCompactPointerEnter = () => {
+    pointerInsideRef.current = true;
+    clearCloseTimer();
+    if (isExpandedState) return;
+    clearOpenTimer();
+    openTimerRef.current = window.setTimeout(() => {
+      openTimerRef.current = null;
+      setHoverExpanded(true);
+    }, HOVER_OPEN_DELAY_MS);
+  };
+
+  const handleCompactPointerLeave = () => {
+    pointerInsideRef.current = false;
+    clearOpenTimer();
+  };
+
+  const handleExpandedPointerEnter = () => {
+    pointerInsideRef.current = true;
+    clearCloseTimer();
+  };
+
+  const handleExpandedPointerMove = () => {
+    pointerInsideRef.current = true;
+    if (closeTimerRef.current !== null) {
+      clearCloseTimer();
+    }
+  };
+
+  const handleExpandedPointerLeave = () => {
+    pointerInsideRef.current = false;
+    clearOpenTimer();
+    if (pointerDownInsideRef.current) return;
+
+    const resizeGraceRemaining = Math.max(0, resizeGraceUntilRef.current - Date.now());
+    const delayMs = pinnedExpanded
+      ? Math.max(PINNED_AWAY_TUCK_MS, resizeGraceRemaining + HOVER_LEAVE_GRACE_MS)
+      : Math.max(HOVER_LEAVE_GRACE_MS, resizeGraceRemaining + 420);
+
+    clearCloseTimer();
+    closeTimerRef.current = window.setTimeout(() => {
+      closeTimerRef.current = null;
+      if (
+        !pointerInsideRef.current &&
+        !pointerDownInsideRef.current &&
+        !rootRef.current?.matches(':hover')
+      ) {
+        collapseNow();
+      }
+    }, delayMs);
+  };
+
   if (mode === 'hidden') {
     return null;
   }
 
   return (
     <div
-      className="flex h-full w-full items-start justify-center bg-transparent px-3 pb-4 pt-1.5"
-      onMouseEnter={() => setHovered(true)}
-      onMouseLeave={() => setHovered(false)}
+      ref={rootRef}
+      className="no-drag flex h-full w-full items-start justify-center bg-transparent px-3 pb-4 pt-1.5"
+      onPointerDown={() => {
+        pointerDownInsideRef.current = true;
+        pointerInsideRef.current = true;
+        clearCloseTimer();
+      }}
+      onPointerEnter={mode === 'expanded' ? handleExpandedPointerEnter : undefined}
+      onPointerMove={mode === 'expanded' ? handleExpandedPointerMove : undefined}
+      onPointerLeave={mode === 'expanded' ? handleExpandedPointerLeave : undefined}
     >
       {/* 1. 15s Lecture-Friendly Amber Warning Capsule */}
       {mode === 'warning' && (
         <div
-          data-tauri-drag-region
-          className="flex h-[40px] w-full items-center justify-between gap-2.5 rounded-full px-3.5 text-white"
+          className="no-drag flex h-[40px] w-full items-center justify-between gap-2.5 rounded-full px-3.5 text-white"
           style={{
             ...PILL_SURFACE,
             boxShadow:
@@ -226,18 +413,18 @@ export function FloatingIslandApp() {
               {state.guardWarning.offender || '非学习窗口'}
             </span>
           </div>
-          <div className="no-drag flex shrink-0 items-center gap-1.5">
+          <div className="flex shrink-0 items-center gap-1.5">
             <button
               type="button"
               onClick={() => void emitIslandActionNative({ type: 'allow_offender' })}
-              className="rounded-full bg-[#0A84FF]/28 px-2.5 py-0.5 text-[11px] font-medium text-[#7CC0FF] hover:bg-[#0A84FF]/42"
+              className="cursor-pointer rounded-full bg-[#0A84FF]/28 px-2.5 py-0.5 text-[11px] font-medium text-[#7CC0FF] hover:bg-[#0A84FF]/42 active:scale-95"
             >
               网课放行
             </button>
             <button
               type="button"
               onClick={() => void emitIslandActionNative({ type: 'dismiss_warning' })}
-              className="rounded-full bg-white/12 px-2 py-0.5 text-[11px] text-white hover:bg-white/20"
+              className="cursor-pointer rounded-full bg-white/12 px-2 py-0.5 text-[11px] text-white hover:bg-white/20 active:scale-95"
             >
               已切回
             </button>
@@ -248,8 +435,7 @@ export function FloatingIslandApp() {
       {/* 2. Clipboard Screenshot Auto-Pop Capsule */}
       {mode === 'clipboard' && clipboardImg && (
         <div
-          data-tauri-drag-region
-          className="flex w-full flex-col gap-2.5 rounded-[22px] px-3.5 py-3 text-white"
+          className="no-drag flex w-full flex-col gap-2.5 rounded-[22px] px-3.5 py-3 text-white"
           style={PILL_SURFACE}
         >
           <div className="flex items-center justify-between gap-2.5">
@@ -272,13 +458,13 @@ export function FloatingIslandApp() {
             <button
               type="button"
               onClick={() => setClipboardImg(null)}
-              className="no-drag flex h-6 w-6 items-center justify-center rounded-full bg-white/10 text-[#AEAEB2] hover:text-white"
+              className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-full bg-white/10 text-[#AEAEB2] hover:text-white active:scale-95"
             >
               <X className="h-3 w-3" />
             </button>
           </div>
 
-          <div className="no-drag flex items-center gap-1.5">
+          <div className="flex items-center gap-1.5">
             <button
               type="button"
               onClick={() => {
@@ -290,7 +476,7 @@ export function FloatingIslandApp() {
                   scenarioId: 'math1_socratic'
                 });
               }}
-              className="flex-1 rounded-full bg-[#0A84FF] py-1.5 text-[11px] font-medium text-white hover:bg-[#1E8FFF]"
+              className="flex-1 cursor-pointer rounded-full bg-[#0A84FF] py-1.5 text-[11px] font-medium text-white hover:bg-[#1E8FFF] active:scale-95"
             >
               数一 AI
             </button>
@@ -305,7 +491,7 @@ export function FloatingIslandApp() {
                   scenarioId: 'mech841_stepwise'
                 });
               }}
-              className="flex-1 rounded-full bg-white/12 py-1.5 text-[11px] font-medium text-[#E5E5EA] hover:bg-white/20"
+              className="flex-1 cursor-pointer rounded-full bg-white/12 py-1.5 text-[11px] font-medium text-[#E5E5EA] hover:bg-white/20 active:scale-95"
             >
               841 拆解
             </button>
@@ -320,7 +506,7 @@ export function FloatingIslandApp() {
                   scenarioId: 'handwriting_audit'
                 });
               }}
-              className="flex-1 rounded-full bg-white/10 py-1.5 text-[11px] text-[#D1D1D6] hover:bg-white/18"
+              className="flex-1 cursor-pointer rounded-full bg-white/10 py-1.5 text-[11px] text-[#D1D1D6] hover:bg-white/18 active:scale-95"
             >
               草稿纠错
             </button>
@@ -331,7 +517,7 @@ export function FloatingIslandApp() {
                 setClipboardImg(null);
                 void emitIslandActionNative({ type: 'clipboard_to_mistake', dataUrl: url });
               }}
-              className="flex items-center gap-1 rounded-full bg-white/14 px-2.5 py-1.5 text-[11px] font-medium text-white hover:bg-white/22"
+              className="flex cursor-pointer items-center gap-1 rounded-full bg-white/14 px-2.5 py-1.5 text-[11px] font-medium text-white hover:bg-white/22 active:scale-95"
             >
               <BookMarked className="h-3 w-3" />
               <span>错题</span>
@@ -343,8 +529,7 @@ export function FloatingIslandApp() {
       {/* 3. Active Recall Flashcard Drop-Down Capsule */}
       {mode === 'drill' && state.activeDrill && (
         <div
-          data-tauri-drag-region
-          className="flex w-full flex-col gap-2.5 rounded-[24px] px-4 py-3.5 text-white"
+          className="no-drag flex w-full flex-col gap-2.5 rounded-[24px] px-4 py-3.5 text-white"
           style={PILL_SURFACE}
         >
           <div className="flex items-center justify-between gap-2">
@@ -357,7 +542,7 @@ export function FloatingIslandApp() {
             <button
               type="button"
               onClick={() => void emitIslandActionNative({ type: 'dismiss_drill' })}
-              className="no-drag flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-white/10 text-[#AEAEB2] hover:text-white"
+              className="flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-full bg-white/10 text-[#AEAEB2] hover:text-white active:scale-95"
             >
               <X className="h-3 w-3" />
             </button>
@@ -377,7 +562,7 @@ export function FloatingIslandApp() {
                   </div>
                 )}
               </div>
-              <div className="no-drag grid grid-cols-3 gap-1.5">
+              <div className="grid grid-cols-3 gap-1.5">
                 {(
                   [
                     ['forgot', '忘记', 'bg-white/10 text-[#FF6961] hover:bg-white/16'],
@@ -396,7 +581,7 @@ export function FloatingIslandApp() {
                         mastery: m
                       })
                     }
-                    className={`rounded-full py-1.5 text-[11px] transition-colors ${cls}`}
+                    className={`cursor-pointer rounded-full py-1.5 text-[11px] transition-colors active:scale-95 ${cls}`}
                   >
                     {label}
                   </button>
@@ -404,11 +589,11 @@ export function FloatingIslandApp() {
               </div>
             </>
           ) : (
-            <div className="no-drag flex items-center gap-2">
+            <div className="flex items-center gap-2">
               <button
                 type="button"
                 onClick={() => setDrillRevealed(true)}
-                className="flex flex-1 items-center justify-center gap-1.5 rounded-full bg-[#0A84FF] py-1.5 text-[12px] font-medium text-white hover:bg-[#1E8FFF]"
+                className="flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-full bg-[#0A84FF] py-1.5 text-[12px] font-medium text-white hover:bg-[#1E8FFF] active:scale-95"
               >
                 <Eye className="h-3.5 w-3.5" />
                 <span>核对答案</span>
@@ -416,7 +601,7 @@ export function FloatingIslandApp() {
               <button
                 type="button"
                 onClick={() => void emitIslandActionNative({ type: 'trigger_drill' })}
-                className="rounded-full bg-white/10 px-3 py-1.5 text-[11px] text-[#D1D1D6] hover:bg-white/18"
+                className="cursor-pointer rounded-full bg-white/10 px-3 py-1.5 text-[11px] text-[#D1D1D6] hover:bg-white/18 active:scale-95"
               >
                 换一题
               </button>
@@ -428,7 +613,7 @@ export function FloatingIslandApp() {
       {/* 4. Inline Quick Thought Capture Capsule (Alt+T) */}
       {mode === 'thought' && (
         <div
-          className="flex h-[40px] w-full items-center gap-2 rounded-full px-3.5 text-white"
+          className="no-drag flex h-[40px] w-full items-center gap-2 rounded-full px-3.5 text-white"
           style={PILL_SURFACE}
         >
           <input
@@ -443,12 +628,12 @@ export function FloatingIslandApp() {
               }
             }}
             placeholder="速记杂念，Enter 暂存…"
-            className="no-drag min-w-0 flex-1 bg-transparent text-[12px] text-white placeholder-[#8E8E93] outline-none"
+            className="min-w-0 flex-1 bg-transparent text-[12px] text-white placeholder-[#8E8E93] outline-none"
           />
           <button
             type="button"
             onClick={submitThought}
-            className="no-drag rounded-full bg-[#0A84FF] px-3 py-1 text-[11px] font-medium text-white"
+            className="cursor-pointer rounded-full bg-[#0A84FF] px-3 py-1 text-[11px] font-medium text-white active:scale-95"
           >
             存
           </button>
@@ -458,7 +643,7 @@ export function FloatingIslandApp() {
               setThoughtText('');
               setThoughtOpen(false);
             }}
-            className="no-drag flex h-6 w-6 items-center justify-center rounded-full bg-white/10 text-[#AEAEB2]"
+            className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-full bg-white/10 text-[#AEAEB2] hover:text-white active:scale-95"
           >
             <X className="h-3 w-3" />
           </button>
@@ -468,8 +653,7 @@ export function FloatingIslandApp() {
       {/* 5. 2-Step AI Clipboard Relay Capsule */}
       {mode === 'relay' && state.aiRelay && (
         <div
-          data-tauri-drag-region
-          className="flex h-[40px] w-full items-center justify-between gap-2 rounded-full px-3.5 text-white"
+          className="no-drag flex h-[40px] w-full items-center justify-between gap-2 rounded-full px-3.5 text-white"
           style={PILL_SURFACE}
         >
           <div className="flex min-w-0 items-center gap-2">
@@ -480,12 +664,12 @@ export function FloatingIslandApp() {
                 : `已复制词 · ${state.aiRelay.scenarioLabel}`}
             </span>
           </div>
-          <div className="no-drag flex shrink-0 items-center gap-1.5">
+          <div className="flex shrink-0 items-center gap-1.5">
             {state.aiRelay.step === 'image_copied' ? (
               <button
                 type="button"
                 onClick={() => void emitIslandActionNative({ type: 'relay_switch_prompt' })}
-                className="rounded-full bg-[#0A84FF] px-2.5 py-0.5 text-[11px] font-medium text-white"
+                className="cursor-pointer rounded-full bg-[#0A84FF] px-2.5 py-0.5 text-[11px] font-medium text-white active:scale-95"
               >
                 切提示词 (Alt+V)
               </button>
@@ -493,7 +677,7 @@ export function FloatingIslandApp() {
               <button
                 type="button"
                 onClick={() => void emitIslandActionNative({ type: 'relay_flowback_mistake' })}
-                className="rounded-full bg-[#0A84FF] px-2.5 py-0.5 text-[11px] font-medium text-white"
+                className="cursor-pointer rounded-full bg-[#0A84FF] px-2.5 py-0.5 text-[11px] font-medium text-white active:scale-95"
               >
                 收错题
               </button>
@@ -501,7 +685,7 @@ export function FloatingIslandApp() {
             <button
               type="button"
               onClick={() => void emitIslandActionNative({ type: 'relay_dismiss' })}
-              className="flex h-6 w-6 items-center justify-center rounded-full bg-white/10 text-[#AEAEB2] hover:text-white"
+              className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-full bg-white/10 text-[#AEAEB2] hover:text-white active:scale-95"
             >
               <X className="h-3 w-3" />
             </button>
@@ -509,16 +693,21 @@ export function FloatingIslandApp() {
         </div>
       )}
 
-      {/* 6. Hover-Expanded Sleek Capsule (348x42) */}
+      {/* 6. Expanded Interactive Capsule (420x46 pill inside 444x72 cushion frame) */}
       {mode === 'expanded' && (
         <div
-          data-tauri-drag-region
-          className="flex h-[42px] w-full items-center justify-between gap-2 rounded-full px-3.5 text-white"
+          data-floating-state="expanded"
+          className="no-drag flex h-[46px] w-full items-center justify-between gap-2.5 rounded-full px-3.5 text-white"
           style={PILL_SURFACE}
         >
-          <div data-tauri-drag-region className="flex min-w-0 flex-1 items-center gap-2">
+          <button
+            type="button"
+            onClick={collapseNow}
+            title="点击收起"
+            className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-full py-1 pr-1.5 text-left transition-colors hover:bg-white/[0.06]"
+          >
             <span
-              className="h-1.5 w-1.5 shrink-0 rounded-full"
+              className="ml-0.5 h-2 w-2 shrink-0 rounded-full"
               style={{
                 background: state.activeFocus
                   ? state.activeFocus.paused
@@ -543,28 +732,44 @@ export function FloatingIslandApp() {
                 )}
               </span>
             )}
-          </div>
+          </button>
 
-          <div className="no-drag flex shrink-0 items-center gap-1">
+          <div className="flex shrink-0 items-center gap-1.5">
             {state.activeFocus ? (
               <>
                 <button
                   type="button"
-                  onClick={() => void emitIslandActionNative({ type: 'toggle_focus' })}
+                  onClick={() => {
+                    expandAndPin();
+                    if (isBrowserDemo) {
+                      setState((prev) =>
+                        prev.activeFocus
+                          ? {
+                              ...prev,
+                              activeFocus: { ...prev.activeFocus, paused: !prev.activeFocus.paused }
+                            }
+                          : prev
+                      );
+                    }
+                    void emitIslandActionNative({ type: 'toggle_focus' });
+                  }}
                   title={state.activeFocus.paused ? '继续' : '暂停'}
-                  className="flex h-7 w-7 items-center justify-center rounded-full bg-white/12 text-white hover:bg-white/22"
+                  className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-full bg-white/12 text-white transition-transform hover:bg-white/24 active:scale-95"
                 >
                   {state.activeFocus.paused ? (
-                    <Play className="h-3 w-3 fill-current" />
+                    <Play className="h-3.5 w-3.5 fill-current" />
                   ) : (
-                    <Pause className="h-3 w-3 fill-current" />
+                    <Pause className="h-3.5 w-3.5 fill-current" />
                   )}
                 </button>
                 <button
                   type="button"
-                  onClick={() => void emitIslandActionNative({ type: 'finish_focus' })}
+                  onClick={() => {
+                    collapseNow();
+                    void emitIslandActionNative({ type: 'finish_focus' });
+                  }}
                   title="完成"
-                  className="flex h-7 w-7 items-center justify-center rounded-full bg-[#0A84FF]/28 text-[#64B5FF] hover:bg-[#0A84FF]/42"
+                  className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-full bg-[#0A84FF]/28 text-[#64B5FF] transition-transform hover:bg-[#0A84FF]/44 active:scale-95"
                 >
                   <Check className="h-3.5 w-3.5" />
                 </button>
@@ -572,20 +777,26 @@ export function FloatingIslandApp() {
             ) : (
               <button
                 type="button"
-                onClick={() => void emitIslandActionNative({ type: 'start_next_task' })}
+                onClick={() => {
+                  expandAndPin();
+                  void emitIslandActionNative({ type: 'start_next_task' });
+                }}
                 title="开始"
-                className="flex h-7 items-center gap-1 rounded-full bg-[#0A84FF] px-2.5 text-[11px] font-medium text-white hover:bg-[#1E8FFF]"
+                className="flex h-8 cursor-pointer items-center gap-1 rounded-full bg-[#0A84FF] px-3 text-[11px] font-medium text-white transition-transform hover:bg-[#1E8FFF] active:scale-95"
               >
-                <Play className="h-2.5 w-2.5 fill-current" />
+                <Play className="h-3 w-3 fill-current" />
                 <span>开始</span>
               </button>
             )}
 
             <button
               type="button"
-              onClick={() => void emitIslandActionNative({ type: 'trigger_drill' })}
+              onClick={() => {
+                expandAndPin();
+                void emitIslandActionNative({ type: 'trigger_drill' });
+              }}
               title="抽背 (Alt+R)"
-              className="flex h-7 w-7 items-center justify-center rounded-full bg-white/10 text-[#D1D1D6] hover:bg-white/20 hover:text-white"
+              className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-full bg-white/10 text-[#D1D1D6] transition-transform hover:bg-white/22 hover:text-white active:scale-95"
             >
               <Brain className="h-3.5 w-3.5" />
             </button>
@@ -593,20 +804,25 @@ export function FloatingIslandApp() {
             <button
               type="button"
               onClick={() => {
+                clearOpenTimer();
+                clearCloseTimer();
                 setThoughtOpen(true);
                 setTimeout(() => inputRef.current?.focus(), 60);
               }}
               title="杂念 (Alt+T)"
-              className="flex h-7 w-7 items-center justify-center rounded-full bg-white/10 text-[#D1D1D6] hover:bg-white/20 hover:text-white"
+              className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-full bg-white/10 text-[#D1D1D6] transition-transform hover:bg-white/22 hover:text-white active:scale-95"
             >
               <Plus className="h-3.5 w-3.5" />
             </button>
 
             <button
               type="button"
-              onClick={() => void showMainWindowNative()}
+              onClick={() => {
+                collapseNow();
+                void showMainWindowNative();
+              }}
               title="主窗口"
-              className="flex h-7 w-7 items-center justify-center rounded-full bg-white/10 text-[#D1D1D6] hover:bg-white/20 hover:text-white"
+              className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-full bg-white/10 text-[#D1D1D6] transition-transform hover:bg-white/22 hover:text-white active:scale-95"
             >
               <ArrowUpRight className="h-3.5 w-3.5" />
             </button>
@@ -615,22 +831,26 @@ export function FloatingIslandApp() {
               type="button"
               onClick={hideNow}
               title="隐藏灵动岛 (Alt+M)"
-              className="flex h-7 w-7 items-center justify-center rounded-full bg-white/8 text-[#8E8E93] hover:bg-white/18 hover:text-white"
+              className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-full bg-white/8 text-[#8E8E93] transition-transform hover:bg-white/20 hover:text-white active:scale-95"
             >
-              <X className="h-3 w-3" />
+              <X className="h-3.5 w-3.5" />
             </button>
           </div>
         </div>
       )}
 
-      {/* 7. Ultra-Clean Resting Apple Dynamic Island Capsule (216x34) */}
+      {/* 7. Ultra-Clean Resting Apple Dynamic Island Capsule (Click to expand & pin, hover 120ms) */}
       {mode === 'compact' && (
-        <div
-          data-tauri-drag-region
-          className="flex h-[34px] min-w-[186px] items-center justify-between gap-3 rounded-full px-3.5 text-white"
+        <button
+          type="button"
+          data-floating-state="compact"
+          onClick={expandAndPin}
+          onPointerEnter={handleCompactPointerEnter}
+          onPointerLeave={handleCompactPointerLeave}
+          className="no-drag flex h-[34px] min-w-[196px] cursor-pointer items-center justify-between gap-3 rounded-full px-3.5 text-left text-white transition-transform active:scale-[0.98]"
           style={PILL_SURFACE}
         >
-          <div data-tauri-drag-region className="flex min-w-0 items-center gap-2">
+          <div className="flex min-w-0 items-center gap-2">
             <span
               className="h-1.5 w-1.5 shrink-0 rounded-full"
               style={{
@@ -641,7 +861,7 @@ export function FloatingIslandApp() {
                   : '#8E8E93'
               }}
             />
-            <span className="max-w-[92px] truncate text-[12px] font-medium text-[#F5F5F7]">
+            <span className="max-w-[96px] truncate text-[12px] font-medium text-[#F5F5F7]">
               {state.activeFocus
                 ? state.activeFocus.subjectLabel
                 : state.breakCountdownSeconds > 0
@@ -690,7 +910,7 @@ export function FloatingIslandApp() {
               />
             </svg>
           </div>
-        </div>
+        </button>
       )}
     </div>
   );

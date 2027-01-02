@@ -138,6 +138,46 @@ pub fn apply_island_surface(window: &WebviewWindow) {
     }
 }
 
+/// Atomically move and resize the floating Island window in a single Win32 `SetWindowPos` call
+/// (`HWND_TOPMOST | SWP_NOACTIVATE`) so expanding/collapsing never flickers or fires spurious
+/// two-step `mouseleave` events under the user's cursor.
+pub fn position_island_atomic(
+    window: &WebviewWindow,
+    x: i32,
+    y: i32,
+    w_px: i32,
+    h_px: i32,
+) -> bool {
+    #[cfg(target_os = "windows")]
+    {
+        use windows::Win32::Foundation::HWND;
+        use windows::Win32::UI::WindowsAndMessaging::{
+            SetWindowPos, HWND_TOPMOST, SWP_NOACTIVATE,
+        };
+        if let Ok(raw_hwnd) = window.hwnd() {
+            let hwnd = HWND(raw_hwnd.0 as *mut std::ffi::c_void);
+            unsafe {
+                return SetWindowPos(
+                    hwnd,
+                    HWND_TOPMOST,
+                    x,
+                    y,
+                    w_px,
+                    h_px,
+                    SWP_NOACTIVATE,
+                )
+                .is_ok();
+            }
+        }
+        false
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = (window, x, y, w_px, h_px);
+        false
+    }
+}
+
 /// Update the native Windows 11 Taskbar Icon Progress Bar (`ITaskbarList3`).
 /// `state`: "none" | "normal" | "paused" | "error"
 pub fn set_taskbar_progress(window: &WebviewWindow, state: &str, completed: u64, total: u64) {
