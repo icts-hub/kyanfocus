@@ -57,3 +57,7 @@ export {
   buildAiPassageGeneratorPrompt,
   parseImportedVocabPassage
 } from './vocabPassages.mjs';
+export {
+  REAL_ENGLISH1_READINGS,
+  STUDY_MATERIAL_CARDS
+} from './pastPaperCards.mjs';

@@ -34,7 +34,9 @@ import {
   tokenizePassageParagraph,
   extractSentenceForWord,
   buildAiPassageGeneratorPrompt,
-  parseImportedVocabPassage
+  parseImportedVocabPassage,
+  REAL_ENGLISH1_READINGS,
+  STUDY_MATERIAL_CARDS
 } from '../src/index.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -510,4 +512,23 @@ test('v2.2 Contextual Article-Vocab Engine covers all 20 tricky words, highlight
   assert.ok(plainRes.passage.targetWords.some((w) => w.word === 'blanket'));
   assert.ok(plainRes.passage.targetWords.some((w) => w.word === 'address'));
   assert.ok(plainRes.passage.targetWords.some((w) => w.word === 'practice'));
+});
+
+test('v2.3 Real Kaoyan English-1 Past Readings (2019-2025) & 20 Cross-Subject Study Material Cards integrity', () => {
+  assert.equal(REAL_ENGLISH1_READINGS.length, 8);
+  const totalQ = REAL_ENGLISH1_READINGS.reduce((sum, r) => sum + r.questions.length, 0);
+  assert.equal(totalQ, 39);
+  for (const r of REAL_ENGLISH1_READINGS) {
+    assert.ok(r.paragraphs.length >= 3);
+    assert.ok(r.targetWords.length >= 4);
+    for (const q of r.questions) {
+      assert.equal(q.options.length, 4);
+      assert.ok(q.correctIndex >= 0 && q.correctIndex < 4);
+    }
+  }
+
+  assert.equal(STUDY_MATERIAL_CARDS.length, 20);
+  for (const subj of ['math1', 'mech841', 'english1', 'politics']) {
+    assert.ok(STUDY_MATERIAL_CARDS.some((c) => c.subject === subj));
+  }
 });

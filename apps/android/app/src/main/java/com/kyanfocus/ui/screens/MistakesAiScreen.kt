@@ -41,6 +41,7 @@ import com.kyanfocus.domain.KaoyanCalendar
 import com.kyanfocus.domain.MasteryLevel
 import com.kyanfocus.ui.components.ArticleVocabSection
 import com.kyanfocus.ui.components.KyanGroupedCard
+import com.kyanfocus.ui.components.StudyCardsMobileSection
 import com.kyanfocus.ui.components.KyanHaptics
 import com.kyanfocus.ui.components.KyanSpringPillButton
 import com.kyanfocus.ui.theme.LocalKyanColors
@@ -66,7 +67,7 @@ fun MistakesAiScreen(
     var selectedScenario by remember { mutableStateOf(KaoyanCalendar.AI_SCENARIOS.first()) }
     var bookRef by remember { mutableStateOf("") }
     var coreInsight by remember { mutableStateOf("") }
-    var subMode by remember { mutableStateOf("mistakes") } // "mistakes" | "article"
+    var subMode by remember { mutableStateOf("mistakes") } // "mistakes" | "article" | "cards"
 
     LaunchedEffect(incomingSharedImageUri) {
         if (incomingSharedImageUri != null) {
@@ -119,7 +120,11 @@ fun MistakesAiScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = if (subMode == "article") "以文记词" else "错题与 AI",
+                    text = when (subMode) {
+                        "article" -> "真题阅读"
+                        "cards" -> "资料卡片"
+                        else -> "错题与 AI"
+                    },
                     style = MaterialTheme.typography.headlineLarge,
                     color = colors.textPrimary
                 )
@@ -130,7 +135,7 @@ fun MistakesAiScreen(
                         .padding(3.dp),
                     horizontalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
-                    listOf("mistakes" to "错题AI", "article" to "以文记词").forEach { (key, lbl) ->
+                    listOf("mistakes" to "错题", "article" to "阅读", "cards" to "资料卡").forEach { (key, lbl) ->
                         val active = subMode == key
                         Text(
                             text = lbl,
@@ -144,7 +149,7 @@ fun MistakesAiScreen(
                                     KyanHaptics.tick(context)
                                     subMode = key
                                 }
-                                .padding(horizontal = 12.dp, vertical = 6.dp)
+                                .padding(horizontal = 10.dp, vertical = 6.dp)
                         )
                     }
                 }
@@ -154,6 +159,13 @@ fun MistakesAiScreen(
         if (subMode == "article") {
             item {
                 ArticleVocabSection(repository = repository)
+            }
+            return@LazyColumn
+        }
+
+        if (subMode == "cards") {
+            item {
+                StudyCardsMobileSection(repository = repository)
             }
             return@LazyColumn
         }

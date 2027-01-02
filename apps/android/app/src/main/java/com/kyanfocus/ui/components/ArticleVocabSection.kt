@@ -47,6 +47,9 @@ import com.kyanfocus.data.KyanRepository
 import com.kyanfocus.domain.MasteryLevel
 import com.kyanfocus.domain.MobileVocabPassage
 import com.kyanfocus.domain.PassageTargetWord
+import com.kyanfocus.domain.PastPaperCardsMobile
+import com.kyanfocus.domain.RealEnglish1ReadingMobile
+import com.kyanfocus.domain.SubjectCode
 import com.kyanfocus.domain.VocabPassagesMobile
 import com.kyanfocus.ui.theme.LocalKyanColors
 
@@ -80,6 +83,13 @@ fun ArticleVocabSection(
         customPassages + VocabPassagesMobile.BUILTIN_PASSAGES
     }
 
+    var readingSource by remember { mutableStateOf("past") } // "past" (8 real 2019-2025) | "custom" (6+ vocab passages)
+    var activePastId by remember { mutableStateOf(PastPaperCardsMobile.REAL_ENGLISH1_READINGS.first().id) }
+    var pastShowTranslation by remember { mutableStateOf(false) }
+    var pastShowLongSent by remember { mutableStateOf(false) }
+    var pastInspected by remember { mutableStateOf<MobileInspectedWord?>(null) }
+    val pastAnswers = remember { androidx.compose.runtime.mutableStateMapOf<String, Int>() }
+
     var activeId by remember(allPassages) { mutableStateOf(allPassages.firstOrNull()?.id ?: "") }
     var showTranslation by remember { mutableStateOf(false) }
     var inspected by remember { mutableStateOf<MobileInspectedWord?>(null) }
@@ -92,6 +102,320 @@ fun ArticleVocabSection(
     val isDone = completedDates.containsKey(passage.id)
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        // Mode Toggle: 2019-2025 Real Past Readings vs Contextual Vocab Passages
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            KyanSpringPillButton(
+                text = "真题阅读 (8篇)",
+                primary = readingSource == "past",
+                onClick = { readingSource = "past" },
+                modifier = Modifier.weight(1f)
+            )
+            KyanSpringPillButton(
+                text = "精编短文 & AI",
+                primary = readingSource == "custom",
+                onClick = { readingSource = "custom" },
+                modifier = Modifier.weight(1f)
+            )
+        }
+
+        if (readingSource == "past") {
+            val paper: RealEnglish1ReadingMobile =
+                PastPaperCardsMobile.REAL_ENGLISH1_READINGS.firstOrNull { it.id == activePastId }
+                    ?: PastPaperCardsMobile.REAL_ENGLISH1_READINGS.first()
+            val pastDone = completedDates.containsKey(paper.id)
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                PastPaperCardsMobile.REAL_ENGLISH1_READINGS.forEach { r ->
+                    val active = r.id == paper.id
+                    val done = completedDates.containsKey(r.id)
+                    Text(
+                        text = if (done) "✓ ${r.paperLabel}" else r.paperLabel,
+                        fontSize = 12.sp,
+                        fontWeight = if (active) FontWeight.Medium else FontWeight.Normal,
+                        color = if (active) Color.White else colors.textSecondary,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(if (active) colors.accentBlue else colors.fillControl)
+                            .clickable {
+                                KyanHaptics.tick(context)
+                                activePastId = r.id
+                                pastShowTranslation = false
+                                pastShowLongSent = false
+                                pastInspected = null
+                            }
+                            .padding(horizontal = 12.dp, vertical = 7.dp)
+                    )
+                }
+            }
+
+            KyanGroupedCard(padding = PaddingValues(16.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "${paper.paperLabel} · ${paper.topic}",
+                        fontSize = 11.sp,
+                        color = colors.accentBlue,
+                        fontWeight = FontWeight.Medium
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text(
+                            text = if (pastShowLongSent) "收长难句" else "长难句",
+                            fontSize = 12.sp,
+                            color = colors.accentBlue,
+                            modifier = Modifier.clickable { pastShowLongSent = !pastShowLongSent }
+                        )
+                        Text(
+                            text = if (pastShowTranslation) "隐译文" else "译文",
+                            fontSize = 12.sp,
+                            color = colors.accentBlue,
+                            modifier = Modifier.clickable { pastShowTranslation = !pastShowTranslation }
+                        )
+                    }
+                }
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = paper.title,
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.textPrimary
+                )
+                Spacer(Modifier.height(10.dp))
+
+                val pastTargetLookup = remember(paper.id) {
+                    buildMap<String, PassageTargetWord> {
+                        paper.targetWords.forEach { tw ->
+                            VocabPassagesMobile.stemVariants(tw.word).forEach { v -> putIfAbsent(v, tw) }
+                        }
+                    }
+                }
+                val wordRx = remember { Regex("[A-Za-z]+(?:-[A-Za-z]+)?|[^A-Za-z]+") }
+
+                paper.paragraphs.forEachIndexed { pIdx, para ->
+                    val ann = remember(para, pastTargetLookup, colors.accentBlue) {
+                        buildAnnotatedString {
+                            wordRx.findAll(para).forEach { m ->
+                                val tok = m.value
+                                val low = tok.lowercase()
+                                val hit = if (tok.first().isLetter()) pastTargetLookup[low] else null
+                                if (hit != null) {
+                                    withLink(
+                                        LinkAnnotation.Clickable(
+                                            tag = low,
+                                            styles = TextLinkStyles(
+                                                style = SpanStyle(
+                                                    color = colors.accentBlue,
+                                                    fontWeight = FontWeight.Medium,
+                                                    textDecoration = TextDecoration.Underline
+                                                )
+                                            )
+                                        ) {
+                                            KyanHaptics.tick(context)
+                                            pastInspected = MobileInspectedWord(
+                                                word = hit.word,
+                                                familiarMeaning = hit.familiarMeaning,
+                                                examMeaning = hit.examMeaning,
+                                                collocation = hit.collocation,
+                                                sentence = VocabPassagesMobile.extractSentenceForWord(para, tok)
+                                            )
+                                        }
+                                    ) { append(tok) }
+                                } else append(tok)
+                            }
+                        }
+                    }
+                    Text(text = ann, fontSize = 15.sp, lineHeight = 24.sp, color = colors.textPrimary)
+                    if (pastShowTranslation && pIdx < paper.zhTranslation.size) {
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            text = paper.zhTranslation[pIdx],
+                            fontSize = 12.sp,
+                            lineHeight = 19.sp,
+                            color = colors.textSecondary,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(colors.fillControl)
+                                .padding(10.dp)
+                        )
+                    }
+                    if (pIdx < paper.paragraphs.lastIndex) Spacer(Modifier.height(8.dp))
+                }
+
+                val pw = pastInspected
+                if (pw != null) {
+                    Spacer(Modifier.height(10.dp))
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(colors.accentBlue.copy(alpha = 0.08f))
+                            .padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = "${pw.word} · ${pw.examMeaning}",
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = colors.accentBlue
+                        )
+                        Text(
+                            text = "常见：${pw.familiarMeaning}${if (pw.collocation.isNotBlank()) " · ${pw.collocation}" else ""}",
+                            fontSize = 12.sp,
+                            color = colors.textSecondary
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            MasteryLevel.entries.forEach { lvl ->
+                                KyanSpringPillButton(
+                                    text = lvl.label,
+                                    primary = lvl == MasteryLevel.MASTERED,
+                                    onClick = {
+                                        if (lvl == MasteryLevel.MASTERED) KyanHaptics.gradeMastered(context)
+                                        else if (lvl == MasteryLevel.FORGOT) KyanHaptics.gradeForgot(context)
+                                        repository.gradeVocabWord(
+                                            word = pw.word,
+                                            familiarMeaning = pw.familiarMeaning,
+                                            examMeaning = pw.examMeaning,
+                                            example = pw.sentence,
+                                            logicTip = "${paper.paperLabel} · ${pw.collocation}",
+                                            mastery = lvl
+                                        )
+                                        Toast.makeText(context, "「${pw.word}」已同步词库", Toast.LENGTH_SHORT).show()
+                                        pastInspected = null
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                        }
+                    }
+                }
+
+                if (pastShowLongSent && paper.longSentences.isNotEmpty()) {
+                    Spacer(Modifier.height(10.dp))
+                    paper.longSentences.forEach { ls ->
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(colors.fillControl)
+                                .padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(ls.sentence, fontSize = 12.sp, fontWeight = FontWeight.Medium, color = colors.textPrimary)
+                            Text(ls.structure, fontSize = 11.sp, color = colors.accentBlue)
+                            Text(ls.translation, fontSize = 12.sp, color = colors.textSecondary)
+                        }
+                    }
+                }
+
+                Spacer(Modifier.height(12.dp))
+                KyanHairline()
+                Spacer(Modifier.height(10.dp))
+
+                paper.questions.forEach { q ->
+                    val qKey = "${paper.id}-${q.no}"
+                    val picked = pastAnswers[qKey]
+                    val answered = picked != null
+                    Text(
+                        text = "Q${q.no}. ${q.stem}",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = colors.textPrimary
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                        q.options.forEachIndexed { idx, opt ->
+                            val isCorrect = idx == q.correctIndex
+                            val isPicked = picked == idx
+                            val bg = when {
+                                answered && isCorrect -> colors.accentBlue.copy(alpha = 0.13f)
+                                isPicked && !isCorrect -> colors.accentRed.copy(alpha = 0.12f)
+                                else -> colors.fillControl
+                            }
+                            val fg = when {
+                                answered && isCorrect -> colors.accentBlue
+                                isPicked && !isCorrect -> colors.accentRed
+                                else -> colors.textSecondary
+                            }
+                            Text(
+                                text = "[${'A' + idx}] $opt",
+                                fontSize = 12.sp,
+                                color = fg,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(bg)
+                                    .clickable {
+                                        KyanHaptics.tick(context)
+                                        pastAnswers[qKey] = idx
+                                    }
+                                    .padding(horizontal = 10.dp, vertical = 8.dp)
+                            )
+                        }
+                    }
+                    if (answered) {
+                        Spacer(Modifier.height(4.dp))
+                        Text(q.explanation, fontSize = 12.sp, color = colors.textSecondary)
+                        if (picked != q.correctIndex) {
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                text = "+ 收录此错题到艾宾浩斯队列",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = colors.accentRed,
+                                modifier = Modifier.clickable {
+                                    repository.addMistake(
+                                        subject = SubjectCode.ENGLISH1,
+                                        bookRef = "${paper.paperLabel} Q${q.no}",
+                                        pageNo = "",
+                                        questionNo = q.no.toString(),
+                                        coreInsight = "${q.stem} → [${'A' + q.correctIndex}] ${q.options[q.correctIndex]}。${q.explanation}",
+                                        mastery = MasteryLevel.FORGOT
+                                    )
+                                    Toast.makeText(context, "已收入错题并同步电脑", Toast.LENGTH_SHORT).show()
+                                }
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(10.dp))
+                }
+
+                KyanSpringPillButton(
+                    text = if (pastDone) "二刷打卡 (+${paper.estimatedMinutes}m)" else "真题精读打卡 (+${paper.estimatedMinutes}m)",
+                    primary = true,
+                    onClick = {
+                        KyanHaptics.taskComplete(context)
+                        repository.completeVocabPassage(
+                            MobileVocabPassage(
+                                id = paper.id,
+                                title = paper.title,
+                                zhTitle = paper.zhTitle,
+                                topic = paper.topic,
+                                estimatedMinutes = paper.estimatedMinutes,
+                                targetWords = paper.targetWords,
+                                paragraphs = paper.paragraphs,
+                                zhTranslation = paper.zhTranslation
+                            )
+                        )
+                        Toast.makeText(context, "已完成真题精读打卡并同步电脑", Toast.LENGTH_SHORT).show()
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        } else {
         // 1. Passage Selector Pills + ¥0 AI Generator / Importer
         Row(
             modifier = Modifier
@@ -456,6 +780,7 @@ fun ArticleVocabSection(
                 },
                 modifier = Modifier.fillMaxWidth()
             )
+        }
         }
     }
 }

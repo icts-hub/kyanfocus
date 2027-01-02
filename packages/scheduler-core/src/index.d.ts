@@ -514,3 +514,45 @@ export function parseImportedVocabPassage(
   rawInput: string,
   knownVocabList?: ReadonlyArray<{ word: string; familiarMeaning?: string; examMeaning?: string }>
 ): { ok: true; passage: VocabPassage } | { ok: false; error: string };
+
+export interface RealReadingQuestion {
+  no: number;
+  stem: string;
+  options: readonly string[];
+  correctIndex: number;
+  explanation: string;
+}
+
+export interface RealReadingLongSentence {
+  sentence: string;
+  structure: string;
+  translation: string;
+}
+
+export interface RealEnglish1Reading {
+  id: string;
+  year: number;
+  paperLabel: string;
+  title: string;
+  zhTitle: string;
+  topic: string;
+  estimatedMinutes: number;
+  paragraphs: readonly string[];
+  zhTranslation: readonly string[];
+  targetWords: readonly PassageTargetWord[];
+  longSentences: readonly RealReadingLongSentence[];
+  questions: readonly RealReadingQuestion[];
+}
+
+export interface StudyMaterialCard {
+  id: string;
+  subject: SubjectCode;
+  tag: string;
+  title: string;
+  front: string;
+  back: string;
+  pitfall: string;
+}
+
+export const REAL_ENGLISH1_READINGS: readonly RealEnglish1Reading[];
+export const STUDY_MATERIAL_CARDS: readonly StudyMaterialCard[];

@@ -4,6 +4,8 @@ import { Plus } from 'lucide-react';
 import { diffDays, type MasteryLevel } from '@scheduler';
 import { useKyanStore } from '../store/useKyanStore';
 import { ArticleVocabReader } from './ArticleVocabReader';
+import { RealPastReadingPanel } from './RealPastReadingPanel';
+import { StudyMaterialCardsView } from './StudyMaterialCardsView';
 import { IOS_SPRING, TAP_FEEDBACK } from '../lib/motion';
 
 export function MistakesView() {
@@ -18,14 +20,16 @@ export function MistakesView() {
     getSubjectNames
   } = useKyanStore();
   const subjectNames = getSubjectNames();
-  const [filter, setFilter] = useState<'due' | 'all' | 'article' | 'vocab'>('due');
+  const [filter, setFilter] = useState<'mistakes' | 'reading' | 'cards' | 'vocab'>('mistakes');
+  const [mistakeScope, setMistakeScope] = useState<'due' | 'all'>('due');
+  const [readingMode, setReadingMode] = useState<'past' | 'custom'>('past');
   const [newWord, setNewWord] = useState('');
   const [newMeaning, setNewMeaning] = useState('');
   const [newExample, setNewExample] = useState('');
 
   const activeCards = mistakes.filter((m) => !m.archived);
   const visible =
-    filter === 'due'
+    mistakeScope === 'due'
       ? activeCards.filter((m) => diffDays(m.nextReviewDate, selectedDate) >= 0)
       : activeCards;
 
@@ -49,20 +53,26 @@ export function MistakesView() {
             className="font-bold tracking-[-0.025em]"
             style={{ fontSize: 30, lineHeight: '36px', color: 'var(--kf-text-primary)' }}
           >
-            {filter === 'article' ? '以文记词' : filter === 'vocab' ? '英一熟词僻义' : '错题队列'}
+            {filter === 'reading'
+              ? '真题阅读与以文记词'
+              : filter === 'cards'
+              ? '考研资料卡片'
+              : filter === 'vocab'
+              ? '英一熟词僻义'
+              : '错题队列'}
           </h1>
         </div>
 
         <div className="flex items-center gap-3">
           <div
             className="grid grid-cols-4 rounded-full p-[3px]"
-            style={{ width: 316, height: 32, background: 'var(--kf-fill-control)' }}
+            style={{ width: 320, height: 32, background: 'var(--kf-fill-control)' }}
           >
             {(
               [
-                ['due', '今日到期'],
-                ['all', '全部错题'],
-                ['article', '以文记词'],
+                ['mistakes', '错题本'],
+                ['reading', '真题阅读'],
+                ['cards', '资料卡片'],
                 ['vocab', '熟词僻义']
               ] as const
             ).map(([key, label]) => (
@@ -96,8 +106,34 @@ export function MistakesView() {
         </div>
       </header>
 
-      {filter === 'article' ? (
-        <ArticleVocabReader />
+      {filter === 'reading' ? (
+        <div className="flex flex-col gap-4">
+          <div className="flex items-center gap-2">
+            {(
+              [
+                ['past', '历年英一真题阅读 (2019–2025 · 8篇)'],
+                ['custom', '精编语境短文 & AI 生文 (6篇+)']
+              ] as const
+            ).map(([mode, lbl]) => (
+              <button
+                key={mode}
+                type="button"
+                onClick={() => setReadingMode(mode)}
+                className="rounded-full px-3.5 py-1.5 text-[12px]"
+                style={
+                  readingMode === mode
+                    ? { background: 'rgba(0, 122, 255, 0.12)', color: 'var(--kf-accent-blue)', fontWeight: 500 }
+                    : { background: 'var(--kf-fill-control)', color: 'var(--kf-text-secondary)' }
+                }
+              >
+                {lbl}
+              </button>
+            ))}
+          </div>
+          {readingMode === 'past' ? <RealPastReadingPanel /> : <ArticleVocabReader />}
+        </div>
+      ) : filter === 'cards' ? (
+        <StudyMaterialCardsView />
       ) : filter === 'vocab' ? (
         <div className="flex flex-col gap-3">
           {/* 1-Line Quick Context Vocab Capture */}
@@ -208,10 +244,33 @@ export function MistakesView() {
         </div>
       ) : (
         <div className="flex flex-col gap-3">
+          <div className="flex items-center gap-2">
+            {(
+              [
+                ['due', '今日到期'],
+                ['all', `全部错题 (${activeCards.length})`]
+              ] as const
+            ).map(([k, lbl]) => (
+              <button
+                key={k}
+                type="button"
+                onClick={() => setMistakeScope(k)}
+                className="rounded-full px-3 py-1 text-[12px]"
+                style={
+                  mistakeScope === k
+                    ? { background: 'rgba(0, 122, 255, 0.12)', color: 'var(--kf-accent-blue)', fontWeight: 500 }
+                    : { background: 'var(--kf-fill-control)', color: 'var(--kf-text-secondary)' }
+                }
+              >
+                {lbl}
+              </button>
+            ))}
+          </div>
+
           {visible.length === 0 ? (
             <div className="kf-surface-card px-8 py-12 text-center">
               <div className="text-[15px] font-medium" style={{ color: 'var(--kf-text-primary)' }}>
-                {filter === 'due' ? '今日到期错题已清零' : '暂无错题'}
+                {mistakeScope === 'due' ? '今日到期错题已清零' : '暂无错题'}
               </div>
             </div>
           ) : (

@@ -2,6 +2,7 @@ package com.kyanfocus
 
 import com.kyanfocus.domain.ExamBanksMobile
 import com.kyanfocus.domain.KaoyanCalendar
+import com.kyanfocus.domain.PastPaperCardsMobile
 import com.kyanfocus.domain.VocabPassagesMobile
 import com.kyanfocus.domain.MasteryLevel
 import com.kyanfocus.domain.MistakeCard
@@ -175,5 +176,16 @@ class KaoyanCalendarTest {
         assertEquals("Market Reform", plain?.title)
         assertTrue(plain!!.targetWords.any { it.word == "blanket" })
         assertTrue(plain.targetWords.any { it.word == "address" })
+    }
+
+    @Test
+    fun pastPaperCardsMobileHas8RealReadingsAnd20StudyCards() {
+        assertEquals(8, PastPaperCardsMobile.REAL_ENGLISH1_READINGS.size)
+        val totalQ = PastPaperCardsMobile.REAL_ENGLISH1_READINGS.sumOf { it.questions.size }
+        assertEquals(39, totalQ)
+        assertEquals(20, PastPaperCardsMobile.STUDY_MATERIAL_CARDS.size)
+        for (subj in SubjectCode.entries) {
+            assertTrue(PastPaperCardsMobile.STUDY_MATERIAL_CARDS.any { it.subject == subj })
+        }
     }
 }
